@@ -291,30 +291,34 @@ export async function fetchWithBrowser({ url, proxy, timeoutMs, maxBytes, cookie
     const settleDeadline = Date.now() + Math.min(25_000, timeoutMs - 5000);
     let captchaSolveAttempted = false;
     let akamaiReloaded = false;
+    let awsWafReloaded = false;
     let turnstileClicked = false;
     while (Date.now() < settleDeadline) {
       await page.waitForTimeout(2000);
       const challengeInfo = await page.evaluate(() => {
         const html = document.documentElement.outerHTML;
-        if (html.length > 10000) return { isChallenge: false };
-        const meta = document.querySelector('meta[http-equiv="refresh"]');
-        const cf = document.getElementById("challenge-running") || document.getElementById("cf-challenge-running");
         const title = document.title.toLowerCase();
-        const isTurnstile = !!document.querySelector('iframe[src*="challenges.cloudflare.com"]')
-          || !!document.querySelector('.cf-turnstile');
-        const hasCfChallenge = cf || title.includes("just a moment") || title.includes("checking") || isTurnstile;
-        const hasDataDome = /\bdd\s*=\s*\{/.test(html) && /['"]rt['"]\s*:\s*['"]c['"]/.test(html);
-        const hasGenericChallenge = meta || /captcha|challenge|verify|blocked/i.test(html);
+        const isAwsWaf = /\.awswaf\.com/i.test(html)
+          || /awsWafCookieDomainList|gokuProps/i.test(html);
         const isAkamai = /access.denied|zugriff.verweigert/i.test(title)
           || /akamaighost/i.test(html)
           || /errors\.edgesuite\.net/i.test(html)
           || /\/_sec\/cp_challenge/i.test(html);
+        const isTurnstile = !!document.querySelector('iframe[src*="challenges.cloudflare.com"]')
+          || !!document.querySelector('.cf-turnstile');
+        const cf = document.getElementById("challenge-running") || document.getElementById("cf-challenge-running");
+        const hasCfChallenge = cf || title.includes("just a moment") || title.includes("checking") || isTurnstile;
+        if (!isAwsWaf && !isAkamai && !hasCfChallenge && html.length > 10000) return { isChallenge: false };
+        const meta = document.querySelector('meta[http-equiv="refresh"]');
+        const hasDataDome = /\bdd\s*=\s*\{/.test(html) && /['"]rt['"]\s*:\s*['"]c['"]/.test(html);
+        const hasGenericChallenge = meta || /captcha|challenge|verify|blocked/i.test(html);
         return {
-          isChallenge: Boolean(hasCfChallenge || hasDataDome || hasGenericChallenge),
+          isChallenge: Boolean(hasCfChallenge || hasDataDome || hasGenericChallenge || isAwsWaf || isAkamai),
           isAkamai,
+          isAwsWaf,
           isTurnstile,
         };
-      }).catch(() => ({ isChallenge: false, isAkamai: false, isTurnstile: false }));
+      }).catch(() => ({ isChallenge: false, isAkamai: false, isAwsWaf: false, isTurnstile: false }));
       if (!challengeInfo.isChallenge) break;
 
       // Cloudflare Turnstile: find the iframe and click the verification checkbox.
@@ -341,6 +345,15 @@ export async function fetchWithBrowser({ url, proxy, timeoutMs, maxBytes, cookie
       if (challengeInfo.isAkamai && !akamaiReloaded) {
         akamaiReloaded = true;
         await page.waitForTimeout(3000 + Math.floor(Math.random() * 2000));
+        await page.reload({ waitUntil: "domcontentloaded", timeout: Math.min(15_000, settleDeadline - Date.now()) }).catch(() => {});
+        await simulateHuman(page);
+        continue;
+      }
+
+      // AWS WAF: challenge.js runs proof-of-work and sets aws-waf-token cookie, then reload.
+      if (challengeInfo.isAwsWaf && !awsWafReloaded) {
+        awsWafReloaded = true;
+        await page.waitForTimeout(2000 + Math.floor(Math.random() * 1500));
         await page.reload({ waitUntil: "domcontentloaded", timeout: Math.min(15_000, settleDeadline - Date.now()) }).catch(() => {});
         await simulateHuman(page);
         continue;

@@ -52,8 +52,8 @@ const CHALLENGE_MARKERS = [
   // The title must be only the phrase(s), so "Help: access denied errors" is not a match.
   ["access-denied-title", /<title>\s*(?:(?:access denied|zugriff verweigert)\s*[/|:–-]?\s*)+<\/title>/i],
   ["datadome-adblock", /please enable js and disable any ad blocker/i],
-  // AWS WAF's JavaScript challenge (Amazon, Booking): served as a 202 with challenge.js.
-  ["aws-waf", /awsWafCookieDomainList|gokuProps|token\.awswaf\.com/i],
+  // AWS WAF's JavaScript challenge (Amazon, Booking, Trustpilot): served as 202 or 403.
+  ["aws-waf", /awsWafCookieDomainList|gokuProps|\.awswaf\.com/i],
   ["captcha", /verify you are human|are you a robot\?|verify that you['’]re not a robot/i],
   ["bot-block", /(?:que eres|sei) un (?:bot|robot)|(?:you['’]re|you are) a (?:bot|robot)/i],
   // Cloudflare Turnstile managed challenge: the page embeds Turnstile JS/iframe.
@@ -277,12 +277,19 @@ export function diagnose(result, minBodyBytes) {
   if (String(result.headers["cf-mitigated"] ?? "").toLowerCase() === "challenge") {
     return { outcome: "blocked", reasons: [...reasons, "header:cf-mitigated"] };
   }
+  if (/^cloudflare$/i.test(String(result.headers.server ?? ""))) reasons.push("header:server-cloudflare");
+  if (result.headers["cf-ray"]) reasons.push("header:cf-ray");
   if (isHtml(result.headers) && result.body.length <= MARKER_SCAN_LIMIT) {
     const text = decodeNumericEntities(result.body.toString("latin1"));
     for (const [name, pattern] of CHALLENGE_MARKERS) if (pattern.test(text)) reasons.push("marker:" + name);
   }
   const status = "status:" + result.status;
-  if (BLOCK_STATUSES.has(result.status)) return { outcome: "blocked", reasons: [status, ...reasons] };
+  if (BLOCK_STATUSES.has(result.status)) {
+    const hasMarkers = reasons.some((r) => r.startsWith("marker:"));
+    const largePage = isHtml(result.headers) && result.body.length > MARKER_SCAN_LIMIT;
+    if (largePage && !hasMarkers) return { outcome: "ok", reasons };
+    return { outcome: "blocked", reasons: [status, ...reasons] };
+  }
   if (result.status >= 500) return { outcome: "retry", reasons: [status, ...reasons] };
   if (result.status >= 400 && !BILLABLE_STATUSES.has(result.status)) return { outcome: "final", reasons: [status, ...reasons] };
   if (reasons.some((reason) => reason.startsWith("marker:"))) return { outcome: "blocked", reasons };
@@ -542,7 +549,11 @@ export function createUnlocker({
   // → inject clearance cookies → re-fetch on the same exit.
   // WAF type detected from challenge markers — used to skip futile rungs.
   const siteWaf = expiringMap(MAX_TRACKED);
+  const isPatchrightRung = (rung) => isBrowserNotFs(rung) && !isCamoufoxRung(rung);
+  const firstPatchrightStep = pools.findIndex(isPatchrightRung);
   const firstCamoufoxStep = pools.findIndex((rung) => isCamoufoxRung(rung));
+  const firstFsStep = pools.findIndex((rung) => isFlareSolverrRung(rung));
+  const firstSolverStep = pools.findIndex((rung) => isSolverRung(rung));
 
   async function loadKnowledge() {
     try {
@@ -580,7 +591,7 @@ export function createUnlocker({
 
   function wafFromReasons(reasons) {
     for (const r of reasons) {
-      if (r.startsWith("marker:cloudflare-") || r === "header:cf-mitigated") return "cloudflare";
+      if (r.startsWith("marker:cloudflare-") || r === "header:cf-mitigated" || r === "header:server-cloudflare" || r === "header:cf-ray") return "cloudflare";
       if (r.startsWith("marker:datadome")) return "datadome";
       if (r.startsWith("marker:akamai-") || r === "marker:access-denied-title") return "akamai";
       if (r.startsWith("marker:aws-waf")) return "aws";
@@ -812,15 +823,21 @@ export function createUnlocker({
     // except every 20th request, which walks the whole ladder to find cheaper exits again.
     const probeDown = remembered && remembered.step > 0 && remembered.uses % 20 === 19;
     let jumpTo = remembered && !probeDown ? remembered.step : 0;
-    // WAF-aware fast-track: when we know the site's WAF type, skip futile HTTP/Chromium
-    // rungs and go straight to Camoufox or solver. One cheap HTTP try still runs first to
-    // test whether clearance cookies from a prior request are still valid.
+    // WAF-aware fast-track: when we know the site's WAF type, skip futile HTTP rungs and
+    // jump to the cheapest capable rung. One cheap HTTP try still runs first to test
+    // whether clearance cookies from a prior request are still valid.
     const waf = siteWaf.get(site);
     if (waf && !probeDown) {
-      // Cloudflare managed challenges block camoufox too — jump straight to FlareSolverr.
-      const firstFsStep = pools.findIndex((r) => isFlareSolverrRung(r));
-      const target = waf === "cloudflare" && firstFsStep >= 0 ? firstFsStep : firstCamoufoxStep;
-      if (target >= 0) jumpTo = Math.max(jumpTo, target);
+      if (waf === "cloudflare" || waf === "aws" || waf === "akamai") {
+        // Browser solves CF JS/Turnstile, AWS WAF JS challenges, and Akamai sensor
+        // natively (~5-15s). Only CF managed challenges need heavier tools; the inner
+        // loop escalates when the browser fails.
+        const target = firstPatchrightStep >= 0 ? firstPatchrightStep
+          : (firstFsStep >= 0 ? firstFsStep : firstCamoufoxStep);
+        if (target >= 0) jumpTo = Math.max(jumpTo, target);
+      } else {
+        if (firstCamoufoxStep >= 0) jumpTo = Math.max(jumpTo, firstCamoufoxStep);
+      }
     }
     let step = 0;
     // A named session keeps its exit (and cookies) across requests; without one, each
@@ -962,11 +979,38 @@ export function createUnlocker({
         }
         if (outcome === "ok" || outcome === "final") break;
         // WAF fast-track: once we know the WAF type, skip intermediate rungs.
-        // - HTTP/browser rung blocked → jump to camoufox
-        // - Camoufox rung blocked → jump to solver (or break)
+        // Cloudflare: HTTP → Patchright browser → FlareSolverr → solver
+        // Other WAFs: HTTP/browser → Camoufox → FlareSolverr → solver
         const currentWaf = siteWaf.get(site);
+        const browserFirstWafs = new Set(["cloudflare", "aws", "akamai"]);
         if (outcome === "blocked" && currentWaf) {
-          if (!isCamoufoxRung(rung) && !isSolverRung(rung) && firstCamoufoxStep >= 0 && step < firstCamoufoxStep) {
+          if (browserFirstWafs.has(currentWaf) && !isBrowserRung(rung) && !isSolverRung(rung)) {
+            // CF/AWS/Akamai: HTTP blocked → try Patchright browser (handles JS challenges,
+            // Turnstile, AWS WAF interstitials, Akamai sensor natively)
+            if (firstPatchrightStep >= 0 && step < firstPatchrightStep) {
+              step = firstPatchrightStep - 1;
+            } else if (firstFsStep >= 0 && step < firstFsStep) {
+              step = firstFsStep - 1;
+            }
+          } else if (currentWaf === "cloudflare" && isPatchrightRung(rung)) {
+            // CF: Patchright blocked → managed challenge; skip Camoufox, go to FlareSolverr
+            if (firstFsStep >= 0 && step < firstFsStep) {
+              step = firstFsStep - 1;
+            } else if (firstSolverStep >= 0 && step < firstSolverStep) {
+              step = firstSolverStep - 1;
+            } else {
+              break;
+            }
+          } else if ((currentWaf === "aws" || currentWaf === "akamai") && isPatchrightRung(rung)) {
+            // AWS/Akamai: Patchright blocked → try Camoufox next (may handle fingerprinting)
+            if (firstCamoufoxStep >= 0 && step < firstCamoufoxStep) {
+              step = firstCamoufoxStep - 1;
+            } else if (firstFsStep >= 0 && step < firstFsStep) {
+              step = firstFsStep - 1;
+            } else {
+              break;
+            }
+          } else if (!isCamoufoxRung(rung) && !isSolverRung(rung) && !isFlareSolverrRung(rung) && firstCamoufoxStep >= 0 && step < firstCamoufoxStep) {
             if (currentWaf === "datadome") log.info?.(`Unlocker: ${site} fast-track HTTP→camoufox step=${firstCamoufoxStep - 1}`);
             step = firstCamoufoxStep - 1;
           } else if (isCamoufoxRung(rung) && currentWaf !== "cloudflare") {
@@ -985,9 +1029,7 @@ export function createUnlocker({
                 step = nextCamoufox - 1;
                 camoufoxTries = 0;
               } else {
-                const fsStep = pools.findIndex((r) => isFlareSolverrRung(r));
-                const solverStep = pools.findIndex((r) => isSolverRung(r));
-                const nextStep = fsStep >= 0 && step < fsStep ? fsStep : solverStep;
+                const nextStep = firstFsStep >= 0 && step < firstFsStep ? firstFsStep : firstSolverStep;
                 if (nextStep >= 0 && step < nextStep) {
                   if (currentWaf === "datadome") log.info?.(`Unlocker: ${site} all camoufox exhausted, jumping to step ${nextStep}`);
                   step = nextStep - 1;
@@ -999,18 +1041,15 @@ export function createUnlocker({
             }
           } else if (isCamoufoxRung(rung)) {
             // Cloudflare: Camoufox can't solve managed challenges — jump to FlareSolverr/solver.
-            const fsStep = pools.findIndex((r) => isFlareSolverrRung(r));
-            const solverStep = pools.findIndex((r) => isSolverRung(r));
-            const nextStep = fsStep >= 0 && step < fsStep ? fsStep : solverStep;
+            const nextStep = firstFsStep >= 0 && step < firstFsStep ? firstFsStep : firstSolverStep;
             if (nextStep >= 0 && step < nextStep) {
               step = nextStep - 1;
             } else {
               break;
             }
           } else if (isFlareSolverrRung(rung)) {
-            const solverStep = pools.findIndex((r) => isSolverRung(r));
-            if (solverStep >= 0 && step < solverStep) {
-              step = solverStep - 1;
+            if (firstSolverStep >= 0 && step < firstSolverStep) {
+              step = firstSolverStep - 1;
             } else {
               break;
             }
