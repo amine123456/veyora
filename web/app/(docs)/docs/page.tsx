@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import { LegacyScripts } from '@/components/legacy-scripts';
 import { HomeHeader } from '@/components/home/header';
 import { SiteFooter } from '@/components/home/footer';
 
@@ -575,7 +574,6 @@ export default function DocsPage() {
         </article>
       </main>
       <SiteFooter />
-      <LegacyScripts sources={['/nav.js']} />
     </>
   );
 }

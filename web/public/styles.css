@@ -1155,3 +1155,24 @@ svg { display: block; }
   .ds-row { border-right: 0; }
   .ds-related { grid-template-columns: 1fr; }
 }
+
+/* ==========================================================================
+   Mobile header and hero fixes. The header grid has three children (brand, the
+   hidden link group, actions) but only two columns below 1024px, which pushed the
+   actions onto a second row; and the hero copy lost its side padding on phones.
+   ========================================================================== */
+@media (max-width: 1023px) {
+  .nav__in { grid-template-columns: auto auto; justify-content: space-between; column-gap: 12px; }
+  .nav__center { display: none; }
+}
+@media (max-width: 767px) {
+  .hero__copy { padding: 28px 20px 0; }
+  .hero .vy-chip-row.live { justify-content: center; }
+  .hero .tiers { width: 100%; max-width: 440px; }
+  .hero .ctas { max-width: 440px; }
+}
+/* On narrow phones the header keeps the logo and the menu button; the same
+   "Browse data feeds" call to action sits right below in the hero and in the menu. */
+@media (max-width: 479px) {
+  .nav__actions > .vy-btn { display: none; }
+}

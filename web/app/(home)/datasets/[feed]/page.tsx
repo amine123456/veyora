@@ -1,6 +1,5 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { LegacyScripts } from '@/components/legacy-scripts';
 import { HomeIcons } from '@/components/home/icons';
 import { HomeHeader } from '@/components/home/header';
 import { HomeCta } from '@/components/home/cta';
@@ -232,7 +231,6 @@ export default async function DatasetPage({ params }: { params: Promise<{ feed: 
 
         <HomeCta />
       </main>
-      <LegacyScripts sources={['/nav.js']} />
     </>
   );
 }

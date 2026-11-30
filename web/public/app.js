@@ -51,17 +51,22 @@ if (reduced || !('IntersectionObserver' in window)) {
 }
 
 /* ---------- mobile / tablet menu ---------- */
+// The header also loads nav.js with the same menu; whichever runs first binds it
+// (data-menu-bound), so a tap never opens and closes the menu in one go.
 const toggle = $('#navToggle'), sheet = $('#sheet');
-function setMenu(open) {
-  toggle.setAttribute('aria-expanded', String(open));
-  toggle.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
-  sheet.hidden = !open;
-  document.body.style.overflow = open ? 'hidden' : '';
+if (toggle && sheet && !toggle.dataset.menuBound) {
+  toggle.dataset.menuBound = '1';
+  const setMenu = (open) => {
+    toggle.setAttribute('aria-expanded', String(open));
+    toggle.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+    sheet.hidden = !open;
+    document.body.style.overflow = open ? 'hidden' : '';
+  };
+  toggle.addEventListener('click', () => setMenu(toggle.getAttribute('aria-expanded') !== 'true'));
+  $$('a', sheet).forEach(a => a.addEventListener('click', () => setMenu(false)));
+  addEventListener('keydown', e => { if (e.key === 'Escape' && !sheet.hidden) { setMenu(false); toggle.focus(); } });
+  matchMedia('(min-width: 1024px)').addEventListener('change', e => { if (e.matches) setMenu(false); });
 }
-toggle.addEventListener('click', () => setMenu(toggle.getAttribute('aria-expanded') !== 'true'));
-$$('a', sheet).forEach(a => a.addEventListener('click', () => setMenu(false)));
-addEventListener('keydown', e => { if (e.key === 'Escape' && !sheet.hidden) { setMenu(false); toggle.focus(); } });
-matchMedia('(min-width: 1024px)').addEventListener('change', e => { if (e.matches) setMenu(false); });
 
 
 /* ---------- nav: full bar at the top, floating pill once scrolled ---------- */

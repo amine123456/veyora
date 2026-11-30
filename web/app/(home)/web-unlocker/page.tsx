@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import { LegacyScripts } from '@/components/legacy-scripts';
 import { HomeIcons } from '@/components/home/icons';
 import { HomeHeader } from '@/components/home/header';
 import { HomeUnlocker } from '@/components/home/unlocker';
@@ -59,9 +58,7 @@ export default function WebUnlockerPage() {
       <HomeUnlocker />
       <ProductDetails spec="Details / 03" label="How the Web Unlocker works" title="How it works" items={DETAILS} />
       <HomeCta />
-      <LegacyScripts sources={SCRIPTS} />
     </>
   );
 }
 
-const SCRIPTS = ['/nav.js'];

@@ -4,6 +4,7 @@
 // itself). Behaviour preserved as-is: #navToggle/#sheet (mobile drawer, public/app.js)
 // and the #nav/.nav__in/#navPill scroll-shrink pill (also public/app.js) are untouched —
 // only their classes' CSS and this markup's structure changed.
+import { LegacyScripts } from '@/components/legacy-scripts';
 const LINKS = [
   { href: '/data-feeds', label: 'Data Feeds', key: 'feeds' },
   { href: '/web-unlocker', label: 'Web Unlocker', key: 'unlocker' },
@@ -11,6 +12,8 @@ const LINKS = [
   { href: '/#pricing', label: 'Pricing', key: 'pricing' },
   { href: '/docs', label: 'Docs', key: 'docs' },
 ] as const;
+
+const NAV_SCRIPT = ['/nav.js'];
 
 type NavKey = (typeof LINKS)[number]['key'];
 
@@ -21,6 +24,8 @@ export function HomeHeader({ active, variant = 'light' }: { active?: NavKey; var
   const ctaClass = `vy-btn vy-btn--sm ${ink ? 'vy-btn--yellow' : 'vy-btn--primary'}`;
   return (
     <>
+      {/* The mobile menu works on every page that shows this header (public/nav.js). */}
+      <LegacyScripts sources={NAV_SCRIPT} />
       <a className="skip" href="#main">
         Skip to content
       </a>

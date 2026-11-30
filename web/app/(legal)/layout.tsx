@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
-import { LegacyScripts } from '@/components/legacy-scripts';
 import { SiteHead, SITE_ICONS } from '@/components/site-head';
 import { HomeHeader } from '@/components/home/header';
 import { SiteFooter } from '@/components/home/footer';
@@ -17,7 +16,6 @@ export default function LegalLayout({ children }: { children: ReactNode }) {
         <HomeHeader />
         {children}
         <SiteFooter />
-        <LegacyScripts sources={['/nav.js']} />
       </body>
     </html>
   );
