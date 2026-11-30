@@ -117,6 +117,8 @@ const publicFiles = new Map([
   ['/favicon.ico', { file: 'favicon.ico', type: 'image/x-icon' }],
   ['/docs', { file: 'docs.html', type: html }],
   ['/data-feeds', { file: 'data-feeds.html', type: html }],
+  ['/tunisia', { file: 'tunisia.html', type: html }],
+  ['/tunisie', { file: 'tunisie.html', type: html }],
   ['/residential-proxies', { file: 'residential-proxies.html', type: html }],
   ['/web-unlocker', { file: 'web-unlocker.html', type: html }],
   ['/feeds.js', { file: 'feeds.js', type: 'text/javascript; charset=utf-8' }],
@@ -214,6 +216,19 @@ async function nextAsset(response, site, pathname, headOnly) {
     'X-Content-Type-Options': 'nosniff',
   });
   response.end(headOnly ? undefined : body);
+}
+
+// Dataset pages from the site export: /datasets/<feed_id> → datasets/<feed_id>.html. The id
+// has the catalogue's feed_id shape, so nothing outside the folder can be named.
+const DATASET_PAGE = /^\/datasets\/([a-z0-9_-]{2,40})$/;
+
+async function datasetPage(response, site, feedId, headOnly) {
+  try {
+    return await staticFile(response, site, { file: `datasets/${feedId}.html`, type: html }, headOnly);
+  } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'EISDIR') return json(response, 404, { error: 'Not found' });
+    throw error;
+  }
 }
 
 // Design-system files from the site export: artwork under /design/ and self-hosted fonts
@@ -579,6 +594,10 @@ export function createPaymentServer(config, { fetchImpl = globalThis.fetch, unlo
       const asset = publicFiles.get(pathname);
       if ((request.method === 'GET' || request.method === 'HEAD') && site.exported && SITE_FOLDERS.some((prefix) => pathname.startsWith(prefix))) {
         return await siteFolderAsset(response, site, pathname, request.method === 'HEAD');
+      }
+      const dataset = DATASET_PAGE.exec(pathname);
+      if ((request.method === 'GET' || request.method === 'HEAD') && site.exported && dataset) {
+        return await datasetPage(response, site, dataset[1], request.method === 'HEAD');
       }
       if ((request.method === 'GET' || request.method === 'HEAD') && site.exported && pathname.startsWith('/_next/static/')) {
         return await nextAsset(response, site, pathname, request.method === 'HEAD');

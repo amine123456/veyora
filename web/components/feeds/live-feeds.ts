@@ -1,6 +1,11 @@
 // Snapshot of the live feed catalog, rendered into the HTML so crawlers see it.
 // feeds.js replaces it with the current catalog from /api/feeds on load.
-export type LiveFeed = { feed_id: string; site_name: string; site_domain: string; vertical: string; country: string; record_count: number; frequency: string; description: string; sample_fields: string[] };
+export type LiveFeed = {
+  feed_id: string; site_name: string; site_domain: string; vertical: string; country: string; record_count: number;
+  frequency: string; description: string; sample_fields: string[];
+  // Optional: defaults to an active feed; price is the catalogue base price in EUR per month.
+  status?: 'active' | 'coming_soon'; price_eur?: number;
+};
 
 export const LIVE_FEEDS: LiveFeed[] = [
   {
@@ -165,8 +170,9 @@ export const LIVE_FEEDS: LiveFeed[] = [
     "country": "TN",
     "record_count": 6914,
     "frequency": "daily",
-    "description": "Tunisia's largest classifieds site. Raw Next.js data API records with pricing in TND.",
-    "sample_fields": ["id", "title", "description", "price_tnd", "images", "governorate", "delegation", "publisher_name", "publisher_is_shop", "published_on", "sub_category", "url"]
+    "description": "Used car listings from tayara.tn, Tunisia's largest classifieds site: asking price in TND, governorate and delegation.",
+    "sample_fields": ["id", "title", "description", "price_tnd", "images", "governorate", "delegation", "publisher_is_shop", "published_on", "sub_category", "url"],
+    "price_eur": 80
   },
   {
     "feed_id": "aramisauto",
@@ -211,5 +217,85 @@ export const LIVE_FEEDS: LiveFeed[] = [
     "frequency": "monthly",
     "description": "Monthly web traffic analytics for 136 automotive brand domains. Raw scraped metrics.",
     "sample_fields": ["domain", "country", "brand", "link", "source_date", "excel_visits", "excel_bounce_rate", "excel_pages_per_visit", "excel_visit_duration_s", "global_rank", "country_rank"]
+  },
+  // Tunisian market feeds (db/migrations/010_tunisia_feeds.sql). Coming soon until the
+  // crawlers are wired; record counts stay at 0 rather than guessing.
+  {
+    "feed_id": "automobiletn", "site_name": "Automobile.tn (used cars)", "site_domain": "automobile.tn",
+    "vertical": "cars", "country": "TN", "record_count": 0, "frequency": "daily", "status": "coming_soon", "price_eur": 90,
+    "description": "Used car listings from automobile.tn, Tunisia's most visited car site: make, model, version, year, mileage, fuel, gearbox, asking price in TND and governorate.",
+    "sample_fields": ["id", "make", "model", "version", "year", "mileage_km", "fuel", "gearbox", "price_tnd", "governorate", "published_on", "url"]
+  },
+  {
+    "feed_id": "automobiletn_neuf", "site_name": "Automobile.tn (new car prices)", "site_domain": "automobile.tn/neuf",
+    "vertical": "cars", "country": "TN", "record_count": 0, "frequency": "monthly", "status": "coming_soon", "price_eur": 60,
+    "description": "Official list prices of every new car sold in Tunisia, by brand, model and trim, with monthly price changes.",
+    "sample_fields": ["brand", "model", "trim", "fuel", "power_cv", "gearbox", "list_price_tnd", "previous_price_tnd", "price_change_pct", "snapshot_month", "url"]
+  },
+  {
+    "feed_id": "tayara_immo", "site_name": "Tayara (real estate)", "site_domain": "tayara.tn/immobilier",
+    "vertical": "real_estate", "country": "TN", "record_count": 0, "frequency": "daily", "status": "coming_soon", "price_eur": 80,
+    "description": "Property for sale and rent from tayara.tn: type, area, rooms, asking price in TND, governorate and delegation. Seller contact details are removed.",
+    "sample_fields": ["id", "transaction", "property_type", "area_m2", "rooms", "price_tnd", "price_per_m2_tnd", "governorate", "delegation", "published_on", "url"]
+  },
+  {
+    "feed_id": "mubawab_tn", "site_name": "Mubawab Tunisie", "site_domain": "mubawab.tn",
+    "vertical": "real_estate", "country": "TN", "record_count": 0, "frequency": "daily", "status": "coming_soon", "price_eur": 90,
+    "description": "Apartments, houses, villas and land for sale and rent from mubawab.tn, with price per m² by city and neighbourhood.",
+    "sample_fields": ["id", "transaction", "property_type", "area_m2", "rooms", "bathrooms", "price_tnd", "price_per_m2_tnd", "city", "neighbourhood", "published_on", "url"]
+  },
+  {
+    "feed_id": "tecnocasa_tn", "site_name": "Tecnocasa Tunisie", "site_domain": "tecnocasa.tn",
+    "vertical": "real_estate", "country": "TN", "record_count": 0, "frequency": "daily", "status": "coming_soon", "price_eur": 60,
+    "description": "Agency listings from the Tecnocasa network in Tunisia: sale and rent, area, rooms, price and location.",
+    "sample_fields": ["id", "transaction", "property_type", "area_m2", "rooms", "price_tnd", "city", "neighbourhood", "agency_branch", "url"]
+  },
+  {
+    "feed_id": "menzili", "site_name": "Menzili", "site_domain": "menzili.tn",
+    "vertical": "real_estate", "country": "TN", "record_count": 0, "frequency": "daily", "status": "coming_soon", "price_eur": 60,
+    "description": "Tunisian property classifieds from menzili.tn: sale and rent with area, rooms, price and delegation.",
+    "sample_fields": ["id", "transaction", "property_type", "area_m2", "rooms", "price_tnd", "governorate", "delegation", "published_on", "url"]
+  },
+  {
+    "feed_id": "afariat", "site_name": "Afariat", "site_domain": "afariat.com",
+    "vertical": "real_estate", "country": "TN", "record_count": 0, "frequency": "daily", "status": "coming_soon", "price_eur": 60,
+    "description": "Tunisian property and car classifieds from afariat.com, normalised to the same schema as the other Tunisian feeds.",
+    "sample_fields": ["id", "category", "transaction", "area_m2", "rooms", "price_tnd", "governorate", "delegation", "published_on", "url"]
+  },
+  {
+    "feed_id": "tanitjobs", "site_name": "TanitJobs", "site_domain": "tanitjobs.com",
+    "vertical": "jobs", "country": "TN", "record_count": 0, "frequency": "daily", "status": "coming_soon", "price_eur": 80,
+    "description": "Tunisian job listings from tanitjobs.com: job title, company, sector, contract type and location.",
+    "sample_fields": ["id", "title", "company", "sector", "contract_type", "location", "published_on", "url"]
+  },
+  {
+    "feed_id": "keejob", "site_name": "Keejob", "site_domain": "keejob.com",
+    "vertical": "jobs", "country": "TN", "record_count": 0, "frequency": "daily", "status": "coming_soon", "price_eur": 60,
+    "description": "Tunisian job marketplace listings from keejob.com: job title, company, location and publication date.",
+    "sample_fields": ["id", "title", "company", "location", "published_on", "url"]
+  },
+  {
+    "feed_id": "emploitunisie", "site_name": "EmploiTunisie", "site_domain": "emploitunisie.com",
+    "vertical": "jobs", "country": "TN", "record_count": 0, "frequency": "daily", "status": "coming_soon", "price_eur": 50,
+    "description": "Job ads from the emploitunisie.com employment portal: job title, company, location and publication date.",
+    "sample_fields": ["id", "title", "company", "location", "published_on", "url"]
+  },
+  {
+    "feed_id": "bvmt", "site_name": "Bourse de Tunis (BVMT)", "site_domain": "tunis-stockexchange.com",
+    "vertical": "analytics", "country": "TN", "record_count": 0, "frequency": "daily", "status": "coming_soon", "price_eur": 100,
+    "description": "Tunisian stock exchange data: daily prices, volumes and indices for listed companies.",
+    "sample_fields": ["market_resume", "indices", "referentiel_bourse", "participation_etr"]
+  },
+  {
+    "feed_id": "mytek", "site_name": "Mytek", "site_domain": "mytek.tn",
+    "vertical": "retail", "country": "TN", "record_count": 0, "frequency": "daily", "status": "coming_soon", "price_eur": 70,
+    "description": "Daily prices and stock status for the full mytek.tn catalogue (phones, laptops, TVs, appliances), with promotions and price history.",
+    "sample_fields": ["sku", "name", "brand", "category", "price_tnd", "old_price_tnd", "discount_pct", "in_stock", "snapshot_date", "url"]
+  },
+  {
+    "feed_id": "tunisianet", "site_name": "Tunisianet", "site_domain": "tunisianet.com.tn",
+    "vertical": "retail", "country": "TN", "record_count": 0, "frequency": "daily", "status": "coming_soon", "price_eur": 70,
+    "description": "Daily prices and availability for the tunisianet.com.tn catalogue, matched to the same product schema as Mytek for price comparison.",
+    "sample_fields": ["sku", "name", "brand", "category", "price_tnd", "old_price_tnd", "discount_pct", "in_stock", "snapshot_date", "url"]
   }
 ];

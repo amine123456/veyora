@@ -19,6 +19,7 @@ export function SiteFooter() {
         <nav className="footer-col" aria-label="Products">
           <h4 className="mono">Products</h4>
           <a href="/data-feeds">Data Feeds</a>
+          <a href="/tunisia">Tunisian market data</a>
           <a href="/web-unlocker">Web Unlocker</a>
           <a href="/residential-proxies">Residential Proxies</a>
           <a href="/#pricing">Pricing</a>

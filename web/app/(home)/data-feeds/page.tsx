@@ -4,6 +4,7 @@ import { HomeIcons } from '@/components/home/icons';
 import { HomeHeader } from '@/components/home/header';
 import { HomeCta } from '@/components/home/cta';
 import { LIVE_FEEDS } from '@/components/feeds/live-feeds';
+import { TunisiaCallout } from '@/components/tunisia/callout';
 
 const COUNTRY_NAMES: Record<string, string> = {
   DE: 'Germany', FR: 'France', IE: 'Ireland', FI: 'Finland', HU: 'Hungary', RO: 'Romania',
@@ -11,8 +12,10 @@ const COUNTRY_NAMES: Record<string, string> = {
   GR: 'Greece', PT: 'Portugal', TR: 'Turkey', MULTI: 'Global',
 };
 const VERTICAL_NAMES: Record<string, string> = {
-  cars: 'Cars', real_estate: 'Real Estate', jobs: 'Jobs', reviews: 'Reviews', analytics: 'Analytics',
+  cars: 'Cars', real_estate: 'Real Estate', jobs: 'Jobs', reviews: 'Reviews', analytics: 'Analytics', retail: 'Retail prices', finance: 'Finance',
 };
+const isComing = (feed: { status?: string }) => feed.status === 'coming_soon';
+const records = (n: number) => (n > 0 ? compact.format(n) : 'New');
 const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
 
 const FEEDS_FAQ = [
@@ -22,7 +25,7 @@ const FEEDS_FAQ = [
   },
   {
     q: 'What data categories are available?',
-    a: 'Veyora offers data feeds across cars (mobile.de, LaCentrale, car.gr, Milanuncios, and more), real estate (QuintoAndar), jobs (Keejob, EmploiTunisie, TanitJobs), and software reviews (Capterra). New feeds are added regularly.',
+    a: 'Veyora offers data feeds across cars (mobile.de, LaCentrale, car.gr, Milanuncios, and more), real estate (QuintoAndar), jobs (Keejob, EmploiTunisie, TanitJobs), software reviews (Capterra), and a growing set of Tunisian market feeds: used and new car prices (automobile.tn, Tayara), real estate (Mubawab, Tecnocasa, Menzili, Afariat) and electronics prices (Mytek, Tunisianet). New feeds are added regularly.',
   },
   {
     q: 'How is the data delivered?',
@@ -72,7 +75,7 @@ const jsonLd = {
         priceCurrency: 'EUR',
         lowPrice: '100',
         highPrice: '499',
-        offerCount: '26',
+        offerCount: String(LIVE_FEEDS.length),
         url: 'https://veyora.pro/data-feeds',
         description: 'Monthly subscriptions for managed data feeds — cars, real estate, jobs, reviews',
         availability: 'https://schema.org/InStock',
@@ -92,6 +95,7 @@ const jsonLd = {
         '@type': 'ListItem',
         position: i + 1,
         name: `${feed.site_name} data feed`,
+        url: `https://veyora.pro/datasets/${feed.feed_id}`,
         description: feed.description,
       })),
     },
@@ -112,11 +116,12 @@ const TABS = [
   { key: 'real_estate', label: 'Real Estate' },
   { key: 'jobs', label: 'Jobs' },
   { key: 'reviews', label: 'Reviews' },
+  { key: 'retail', label: 'Retail prices' },
   { key: 'analytics', label: 'Analytics' },
 ] as const;
 
 const CATEGORY_ICON: Record<string, string> = {
-  cars: 'feed-cars', real_estate: 'feed-real-estate', jobs: 'feed-jobs', reviews: 'feed-reviews', analytics: 'feed-reviews',
+  cars: 'feed-cars', real_estate: 'feed-real-estate', jobs: 'feed-jobs', reviews: 'feed-reviews', analytics: 'feed-analytics', retail: 'feed-analytics',
 };
 
 // CLAUDE-PROMPT.md §6: data-feeds catalog page (screens 06 → 05, ink nav variant).
@@ -214,7 +219,7 @@ export default function DataFeedsPage() {
                     <div className="ftile-body">
                       <div className="ftile-head">
                         <div>
-                          <h2 className="ftile-name">{feed.site_name} data feed</h2>
+                          <h2 className="ftile-name"><a href={`/datasets/${feed.feed_id}`}>{feed.site_name} data feed</a></h2>
                           <div className="ftile-dom mono">{feed.site_domain}</div>
                         </div>
                         <span className="ftile-icon">
@@ -222,13 +227,13 @@ export default function DataFeedsPage() {
                         </span>
                       </div>
                       <div className="ftile-stat">
-                        <span className="ftile-num">{compact.format(feed.record_count)}</span>
+                        <span className="ftile-num">{records(feed.record_count)}</span>
                         <span className="ftile-unit mono">Records</span>
                       </div>
                       <div className="ftile-chips">
                         <span className="mchip">
                           <i className="dot" />
-                          Active
+                          {isComing(feed) ? 'Coming soon' : 'Active'}
                         </span>
                         <span className="mchip">{feed.frequency}</span>
                         <span className="mchip">{VERTICAL_NAMES[feed.vertical] ?? feed.vertical}</span>
@@ -259,21 +264,21 @@ export default function DataFeedsPage() {
                   </div>
                   <div className="c-feed">
                     <img className="row-icon" src={`/design/04-illustrations/icons/feed-category/${CATEGORY_ICON[feed.vertical] ?? 'feed-cars'}.svg`} alt="" aria-hidden="true" />
-                    <h2 className="fn">{feed.site_name} data feed</h2>
+                    <h2 className="fn"><a href={`/datasets/${feed.feed_id}`}>{feed.site_name} data feed</a></h2>
                     <div className="fd mono">{feed.site_domain}</div>
                   </div>
                   <div className="c-vol">
-                    <span className="vn">{compact.format(feed.record_count)}</span>
+                    <span className="vn">{records(feed.record_count)}</span>
                     <span className="vu mono">Records</span>
                   </div>
                   <div className="c-meta">
                     <div className="chip-line">
-                      <span className="tchip act mono">
+                      <span className={`tchip mono${isComing(feed) ? '' : ' act'}`}>
                         <i />
-                        Active
+                        {isComing(feed) ? 'Coming soon' : 'Active'}
                       </span>
                       <span className="tchip mono">{feed.frequency}</span>
-                      <span className={`tchip mono${feed.vertical === 'real_estate' ? ' vert-re' : feed.vertical === 'reviews' ? ' vert-rev' : feed.vertical === 'analytics' ? ' vert-ana' : ''}`}>
+                      <span className={`tchip mono${feed.vertical === 'real_estate' ? ' vert-re' : feed.vertical === 'reviews' ? ' vert-rev' : feed.vertical === 'analytics' || feed.vertical === 'retail' ? ' vert-ana' : ''}`}>
                         {VERTICAL_NAMES[feed.vertical] ?? feed.vertical}
                       </span>
                       <span className="tchip mono">{COUNTRY_NAMES[feed.country] ?? feed.country}</span>
@@ -293,6 +298,8 @@ export default function DataFeedsPage() {
             </div>
           </div>
         </section>
+
+        <TunisiaCallout />
 
         <section className="custom-band" id="custom">
           <img className="custom-bg" src="/design/05-backgrounds/sections/feeds-custom-sla-ink-brick-bars-1440x440.svg" alt="" aria-hidden="true" />

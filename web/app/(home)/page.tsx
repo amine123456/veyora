@@ -11,6 +11,7 @@ import { HomeCta } from '@/components/home/cta';
 import { HomePaths } from '@/components/home/paths';
 import { HomeSample } from '@/components/home/sample';
 import { HomeFaq, HOME_FAQ } from '@/components/home/faq';
+import { TunisiaCallout } from '@/components/tunisia/callout';
 import { ORGANIZATION, PROXIES_PRODUCT, UNLOCKER_PRODUCT, FEEDS_PRODUCT, shareImage } from '@/components/seo/schema';
 
 const SHARE = shareImage('og-home.png', 'Veyora: get the web data, skip the scraping');
@@ -18,7 +19,7 @@ const SHARE = shareImage('og-home.png', 'Veyora: get the web data, skip the scra
 export const metadata: Metadata = {
   title: 'Data Feeds from Hard-to-Scrape Sites & Web Unlocker | Veyora',
   description:
-    'Daily car-listing datasets from mobile.de, La Centrale and more, delivered to your pipeline. Plus a $0.20/1K Web Unlocker API and 5M residential IPs.',
+    'Daily car, property and price datasets from mobile.de, La Centrale and the Tunisian market, delivered to your pipeline. Plus a $0.20/1K Web Unlocker API and 5M residential IPs.',
   alternates: { canonical: 'https://veyora.pro/' },
   openGraph: {
     title: 'Veyora: get the web data, skip the scraping',
@@ -78,6 +79,7 @@ export default function HomePage() {
         <HomePaths />
         <HomeSample />
         <HomeDataFeeds />
+        <TunisiaCallout />
         <HomeHow />
         <HomeUnlocker />
         <HomePricing />

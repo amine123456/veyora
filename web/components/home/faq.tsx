@@ -16,6 +16,10 @@ export const HOME_FAQ = [
     a: 'Choose SFTP, Amazon S3, Google Cloud Storage, Snowflake, a webhook or the API, in JSON, CSV, Parquet or JSONL. Each delivery is a full snapshot and is logged in your dashboard.',
   },
   {
+    q: 'Do you have data on the Tunisian market?',
+    a: 'Yes. Veyora is adding Tunisian feeds for used and new car prices (automobile.tn, Tayara), real estate (Mubawab, Tecnocasa, Menzili, Afariat), electronics prices (Mytek, Tunisianet), jobs and the Bourse de Tunis, with prices in TND and no personal data. See the Tunisia market data page for the full list and prices.',
+  },
+  {
     q: 'Can you build a feed for a site you do not cover?',
     a: 'Yes. Tell us the site and the fields you need, and we set up a dedicated pipeline with the schedule and format you want. New sources are added every month.',
   },

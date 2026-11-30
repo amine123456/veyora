@@ -1095,3 +1095,63 @@ svg { display: block; }
   .hero-band .hero-ctas .vy-btn { justify-content: center; }
   .hero-band .hero-note { font-size: 10px; text-align: center; }
 }
+
+/* ==========================================================================
+   Tunisia market data: home/data-feeds callout band and the /tunisia + /tunisie
+   page (components/tunisia). Same engraved system: ink borders, flat fills.
+   ========================================================================== */
+.tn-callout { position: relative; background: var(--vy-yellow); color: var(--vy-ink); border-top: 1px solid var(--vy-ink); border-bottom: 1px solid var(--vy-ink); padding: 48px 0 56px; }
+.tn-callout__spec { display: flex; justify-content: space-between; align-items: center; gap: 16px; font-size: 10px; opacity: .75; margin-bottom: 26px; }
+.tn-callout__spec span { display: inline-flex; align-items: center; gap: 8px; }
+.tn-callout__spec i { width: 7px; height: 7px; background: var(--vy-ink); display: inline-block; }
+.tn-callout__grid { display: grid; grid-template-columns: 1.3fr .7fr; gap: 40px; align-items: end; }
+.tn-callout h2 { margin-top: 18px; font-weight: 400; font-size: clamp(30px, 3.6vw, 52px); line-height: 1.02; letter-spacing: -.04em; max-width: 760px; }
+.tn-callout p { margin-top: 16px; font-size: 16px; line-height: 1.55; max-width: 680px; opacity: .85; }
+.tn-callout__ctas { display: flex; flex-direction: column; gap: 12px; align-items: stretch; }
+
+.tn-head { position: relative; z-index: 2; margin: 6px 0 22px; display: grid; grid-template-columns: 1fr auto; gap: 8px 24px; align-items: end; }
+.tn-head h2 { font-weight: 400; font-size: clamp(30px, 3.6vw, 50px); line-height: 1; letter-spacing: -.04em; }
+.tn-head p { grid-column: 1; font-size: 15.5px; line-height: 1.55; max-width: 720px; opacity: .82; }
+.tn-switch { grid-column: 2; grid-row: 1 / span 2; align-self: end; font-size: 11px; color: var(--vy-ink); border: 1px solid var(--vy-ink); background: var(--vy-white); padding: 9px 12px; text-decoration: none; white-space: nowrap; }
+.tn-switch:hover { background: var(--vy-yellow); }
+.tn-price { margin-top: 10px; font-size: 11px; letter-spacing: .03em; }
+.tn-price b { font-size: 13px; }
+.spec-row .fn a, .ftile-name a, .ds-row a { color: inherit; text-decoration: none; }
+.spec-row .fn a:hover, .ftile-name a:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+.tn-grid { margin-top: 32px; }
+.tn-tools { background: var(--vy-lilac); border-top: 1px solid var(--vy-ink); border-bottom: 1px solid var(--vy-ink); }
+.tn-sub { margin-top: 16px; font-size: 16px; line-height: 1.55; max-width: 640px; opacity: .82; }
+.tn-tools .steps-grid { margin-top: 32px; }
+.tn-badge { font-size: 10.5px; letter-spacing: .05em; display: inline-flex; align-items: center; gap: 8px; }
+.tn-badge::before { content: ''; width: 7px; height: 7px; background: var(--vy-yellow); border: 1px solid var(--vy-ink); }
+.tn-tools-cta { position: relative; z-index: 2; margin-top: 32px; display: flex; align-items: center; justify-content: center; gap: 18px; flex-wrap: wrap; font-size: 11px; }
+
+@media (max-width: 900px) {
+  .tn-callout__grid { grid-template-columns: 1fr; gap: 24px; }
+  .tn-callout__spec span:last-child { display: none; }
+  .tn-head { grid-template-columns: 1fr; }
+  .tn-switch { grid-column: 1; grid-row: auto; justify-self: start; }
+}
+
+/* Dataset pages (/datasets/<feed>) */
+.ds-crumbs a { color: inherit; text-decoration: none; }
+.ds-crumbs a:hover { text-decoration: underline; }
+.ds-h2 { position: relative; z-index: 2; margin: 8px 0 16px; font-weight: 400; font-size: clamp(26px, 3vw, 40px); letter-spacing: -.035em; }
+.ds-facts { display: grid; grid-template-columns: repeat(2, 1fr); margin-bottom: 36px; }
+.ds-row { display: flex; justify-content: space-between; gap: 16px; padding: 14px 16px; border-bottom: 1px solid var(--vy-line); border-right: 1px solid var(--vy-line); }
+.ds-row:nth-child(2n) { border-right: 0; }
+.ds-row span { font-size: 11px; letter-spacing: .05em; opacity: .7; }
+.ds-row b { font-weight: 500; text-align: right; overflow-wrap: anywhere; }
+.ds-fields { display: flex; flex-wrap: wrap; gap: 8px; padding: 16px; }
+.ds-fields code { font-size: 12.5px; padding: 5px 9px; border: 1px solid var(--vy-ink); background: var(--vy-paper); }
+.ds-related { position: relative; z-index: 2; margin-top: 28px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.ds-card { display: flex; flex-direction: column; gap: 6px; padding: 18px; background: var(--vy-white); border: 1px solid var(--vy-ink); color: var(--vy-ink); text-decoration: none; }
+.ds-card:hover { background: var(--vy-yellow); }
+.ds-card b { font-weight: 400; font-size: 22px; letter-spacing: -.03em; }
+.ds-card span { font-size: 10.5px; opacity: .7; }
+@media (max-width: 900px) {
+  .ds-facts { grid-template-columns: 1fr; }
+  .ds-row { border-right: 0; }
+  .ds-related { grid-template-columns: 1fr; }
+}

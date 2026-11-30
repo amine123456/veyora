@@ -12,7 +12,8 @@
   };
 
   var VERTICAL_LABELS = {
-    cars: 'Cars', real_estate: 'Real Estate', jobs: 'Jobs', reviews: 'Reviews', analytics: 'Analytics'
+    cars: 'Cars', real_estate: 'Real Estate', jobs: 'Jobs', reviews: 'Reviews', analytics: 'Analytics',
+    retail: 'Retail prices', finance: 'Finance'
   };
 
   function formatCount(n) {
@@ -74,7 +75,7 @@
         ? '<span class="feed-chip feed-chip--coming">Coming Soon</span>'
         : '<span class="feed-chip feed-chip--active">Active</span>')
       + '<span class="feed-chip">' + esc(feed.frequency) + '</span>'
-      + '<span class="feed-chip feed-chip--vol">' + formatCount(feed.record_count) + ' records</span>'
+      + '<span class="feed-chip feed-chip--vol">' + (feed.record_count > 0 ? formatCount(feed.record_count) + ' records' : 'New feed') + '</span>'
       + '<span class="feed-chip">' + esc(VERTICAL_LABELS[feed.vertical] || feed.vertical) + '</span>'
       + '</div>'
       + '<p class="feed-card__desc">' + esc(feed.description) + '</p>'

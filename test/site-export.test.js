@@ -104,6 +104,30 @@ test('a SITE_DIR without a built site refuses to start', () => {
   assert.throws(() => createPaymentServer({ ...baseConfig, siteDirectory: path.join(directory, 'nope') }), /build the site first/);
 });
 
+test('dataset pages and the Tunisia pages are served from the export, and nothing else under /datasets', async () => {
+  await mkdir(path.join(directory, 'datasets'), { recursive: true });
+  await writeFile(path.join(directory, 'datasets', 'mubawab_tn.html'), '<!DOCTYPE html><title>Mubawab dataset</title>');
+  await writeFile(path.join(directory, 'tunisie.html'), '<!DOCTYPE html><html lang="fr"><title>Tunisie</title>');
+  await writeFile(path.join(directory, 'csp-hashes.json'), JSON.stringify({ 'index.html': [HASH], 'datasets/mubawab_tn.html': [HASH] }));
+  await withServer({ ...baseConfig, siteDirectory: directory }, async (port) => {
+    const dataset = await get(port, '/datasets/mubawab_tn');
+    assert.equal(dataset.status, 200);
+    assert.match(dataset.body, /Mubawab dataset/);
+    assert.match(dataset.headers['content-type'], /^text\/html/);
+    assert.ok(dataset.headers['content-security-policy'].includes(`'${HASH}'`));
+    assert.equal((await get(port, '/datasets/mubawab_tn?utm_source=x')).status, 200);
+
+    assert.match((await get(port, '/tunisie')).body, /lang="fr"/);
+
+    for (const attempt of ['/datasets/missing', '/datasets/', '/datasets', '/datasets/../csp-hashes', '/datasets/%2e%2e%2fcsp-hashes', '/datasets/Mubawab_TN', '/datasets/mubawab_tn.html', '/datasets/a/b']) {
+      const response = await get(port, attempt);
+      assert.notEqual(response.status, 200, attempt);
+      assert.doesNotMatch(response.body, /sha256-/, attempt);
+    }
+  });
+  await writeFile(path.join(directory, 'csp-hashes.json'), JSON.stringify({ 'index.html': [HASH] }));
+});
+
 test('design artwork, self-hosted fonts and the new top-level files are served, and nothing else', async () => {
   await mkdir(path.join(directory, 'design', 'icons'), { recursive: true });
   await mkdir(path.join(directory, 'fonts', 'inter'), { recursive: true });
