@@ -8,7 +8,7 @@ import { TunisiaCallout } from '@/components/tunisia/callout';
 
 const COUNTRY_NAMES: Record<string, string> = {
   DE: 'Germany', FR: 'France', IE: 'Ireland', FI: 'Finland', HU: 'Hungary', RO: 'Romania',
-  ES: 'Spain', GB: 'United Kingdom', BE: 'Belgium', TN: 'Tunisia', BR: 'Brazil',
+  ES: 'Spain', GB: 'United Kingdom', BE: 'Belgium', TN: 'Tunisia', CZ: 'Czechia', BR: 'Brazil',
   GR: 'Greece', PT: 'Portugal', TR: 'Turkey', MULTI: 'Global',
 };
 const VERTICAL_NAMES: Record<string, string> = {

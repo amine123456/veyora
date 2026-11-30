@@ -7,7 +7,7 @@
     BE: '\u{1F1E7}\u{1F1EA}', TN: '\u{1F1F9}\u{1F1F3}', BR: '\u{1F1E7}\u{1F1F7}',
     HU: '\u{1F1ED}\u{1F1FA}', RO: '\u{1F1F7}\u{1F1F4}', PT: '\u{1F1F5}\u{1F1F9}',
     GR: '\u{1F1EC}\u{1F1F7}',
-    TR: '\u{1F1F9}\u{1F1F7}',
+    TR: '\u{1F1F9}\u{1F1F7}', CZ: '\u{1F1E8}\u{1F1FF}',
     MULTI: '\u{1F310}'
   };
 
@@ -27,6 +27,7 @@
   }
 
   function formatSize(mb) {
+    if (typeof mb !== 'number' || !(mb > 0)) return '—';
     if (mb >= 1000) return (mb / 1000).toFixed(1) + ' GB';
     return mb.toFixed(0) + ' MB';
   }

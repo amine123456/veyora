@@ -11,7 +11,7 @@ import { LIVE_FEEDS, type LiveFeed } from '@/components/feeds/live-feeds';
 const SITE = 'https://veyora.pro';
 const COUNTRY_NAMES: Record<string, string> = {
   DE: 'Germany', FR: 'France', IE: 'Ireland', FI: 'Finland', HU: 'Hungary', RO: 'Romania', ES: 'Spain',
-  GB: 'United Kingdom', BE: 'Belgium', TN: 'Tunisia', BR: 'Brazil', GR: 'Greece', PT: 'Portugal', TR: 'Turkey', MULTI: 'Global',
+  GB: 'United Kingdom', BE: 'Belgium', TN: 'Tunisia', CZ: 'Czechia', BR: 'Brazil', GR: 'Greece', PT: 'Portugal', TR: 'Turkey', MULTI: 'Global',
 };
 const VERTICAL_NAMES: Record<string, string> = {
   cars: 'Cars', real_estate: 'Real estate', jobs: 'Jobs', reviews: 'Reviews', analytics: 'Analytics', retail: 'Retail prices', finance: 'Finance',

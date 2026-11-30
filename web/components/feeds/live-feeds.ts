@@ -130,6 +130,18 @@ export const LIVE_FEEDS: LiveFeed[] = [
     "sample_fields": ["id", "userId", "dealerId", "title", "section", "publishDate", "county", "countyTown", "friendlyUrl", "priceInfo", "gallery", "mileageInKm", "tags"]
   },
   {
+    "feed_id": "tipcars",
+    "site_name": "TipCars",
+    "site_domain": "tipcars.com",
+    "vertical": "cars",
+    "country": "CZ",
+    "record_count": 82713,
+    "frequency": "daily",
+    "description": "Czech used vehicle marketplace: 82K+ car, van, truck and motorcycle listings with price in CZK, brand, model, year, mileage, fuel, power, engine size and VIN.",
+    "sample_fields": ["id", "url", "title", "description", "price", "currency", "brand", "model", "year", "mileage_km", "fuel", "vin", "power_kw", "engine_cc", "image_url", "specs", "listing_updated", "crawled_at"],
+    "price_eur": 150
+  },
+  {
     "feed_id": "nettiauto",
     "site_name": "Nettiauto",
     "site_domain": "nettiauto.com",
@@ -206,6 +218,18 @@ export const LIVE_FEEDS: LiveFeed[] = [
     "frequency": "weekly",
     "description": "Software review site. Raw review data with ratings, pros/cons, reviewer demographics.",
     "sample_fields": ["product_id", "product_slug", "review_title", "date", "rating", "body", "pros", "cons", "reviewer_name", "job_title", "industry", "company_size", "usage_duration"]
+  },
+  {
+    "feed_id": "getlatka",
+    "site_name": "GetLatka",
+    "site_domain": "getlatka.com",
+    "vertical": "analytics",
+    "country": "MULTI",
+    "record_count": 36343,
+    "frequency": "daily",
+    "description": "SaaS company database: annual revenue, funding, valuation, team size, founding year, location and revenue history for 36K+ software companies.",
+    "sample_fields": ["slug", "url", "name", "description", "website", "revenue_text", "revenue_usd", "funding_text", "funding_usd", "valuation_text", "valuation_usd", "founder", "team_size", "founded_year", "location", "history", "crawled_at"],
+    "price_eur": 200
   },
   {
     "feed_id": "similarweb",
