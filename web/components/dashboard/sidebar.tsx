@@ -37,7 +37,7 @@ const ICON = (name: string) => `/design/04-illustrations/icons/dashboard-nav/${n
 export function DashboardSidebar({ active }: { active: DashboardPage }) {
   return (
     <aside className="side">
-      <div>
+      <div className="side__top">
         <div className="sb-brand">
           <a href="/" aria-label="Veyora home">
             <img

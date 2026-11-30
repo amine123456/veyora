@@ -1236,3 +1236,11 @@ loadSubscriptions();
 
 
 })();
+
+// Phones: the dashboard tabs scroll sideways; bring the current page's tab into view.
+(function () {
+  var nav = document.querySelector('.snav');
+  var active = nav && nav.querySelector('.snav__a.is-active');
+  if (!nav || !active || nav.scrollWidth <= nav.clientWidth) return;
+  nav.scrollLeft = Math.max(0, active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2);
+})();

@@ -499,3 +499,14 @@ code, pre { font-family: var(--font-mono); }
   .balance-card { grid-template-columns: 1fr; }
   .bal-right { border-left: 0; border-top: 1px solid var(--vy-ink); min-height: 180px; }
 }
+
+/* Mobile top bar. The logo and tab row sit in .side__top; on phones that wrapper steps out
+   of the layout so the tab row is a direct, shrinkable child of the bar and scrolls inside
+   itself instead of widening the page. Log out stays reachable as a compact button. */
+@media (max-width: 900px) {
+  .side__top { display: contents; }
+  .side { max-width: 100vw; }
+  .sb-brand { order: 1; gap: 10px; }
+  .snav { order: 3; min-width: 0; max-width: calc(100% + 32px); }
+  .side__foot .logout-btn { display: flex; order: 2; width: auto; margin: 0 0 0 auto; height: 34px; gap: 8px; padding: 0 12px; font-size: 12px; }
+}
