@@ -252,18 +252,64 @@ export async function creditWallet(username, micros) {
 
 // All-or-nothing hold for a fixed price (one unlocker request). Returns true when the
 // whole amount was taken from the balance.
-export async function reserveFunds(username, micros) {
+//
+// Pass a holdId to record the hold durably: the debit and the record are one
+// transaction, so money is never taken without a row saying it is owed back. Callers
+// that keep the money call settleHold, callers that give it back pass the same holdId
+// to releaseFunds, and anything still held at startup is refunded by
+// releaseOrphanedHolds.
+export async function reserveFunds(username, micros, { holdId = null, reason = "unlock" } = {}) {
   if (!Number.isSafeInteger(micros) || micros <= 0) return false;
-  const result = await query(
-    "UPDATE clients SET balance_micros = balance_micros - $2::bigint WHERE username = $1 AND enabled AND balance_micros >= $2::bigint",
-    [username, micros],
-  );
-  return result.rowCount === 1;
+  const DEBIT = "UPDATE clients SET balance_micros = balance_micros - $2::bigint WHERE username = $1 AND enabled AND balance_micros >= $2::bigint";
+  if (!holdId) return (await query(DEBIT, [username, micros])).rowCount === 1;
+  return transaction(async (db) => {
+    if ((await db.query(DEBIT, [username, micros])).rowCount !== 1) return false;
+    await db.query(
+      "INSERT INTO wallet_holds (hold_id, username, micros, reason) VALUES ($1, $2, $3, $4)",
+      [holdId, username, micros, reason],
+    );
+    return true;
+  });
 }
 
-export async function releaseFunds(username, micros) {
+// Gives money back. With a holdId the refund and the hold's removal are one
+// transaction, and a hold that has already gone (refunded by startup recovery, say)
+// refunds nothing — so the same request can never be credited twice.
+export async function releaseFunds(username, micros, { holdId = null } = {}) {
   if (!Number.isSafeInteger(micros) || micros <= 0) return;
-  await query("UPDATE clients SET balance_micros = balance_micros + $2::bigint WHERE username = $1", [username, micros]);
+  if (!holdId) {
+    await query("UPDATE clients SET balance_micros = balance_micros + $2::bigint WHERE username = $1", [username, micros]);
+    return;
+  }
+  await transaction(async (db) => {
+    const claimed = await db.query("DELETE FROM wallet_holds WHERE hold_id = $1 RETURNING micros", [holdId]);
+    if (claimed.rowCount !== 1) return;
+    await db.query(
+      "UPDATE clients SET balance_micros = balance_micros + $2::bigint WHERE username = $1",
+      [username, claimed.rows[0].micros],
+    );
+  });
+}
+
+// The money was earned: drop the hold and keep it.
+export async function settleHold(holdId) {
+  if (typeof holdId !== "string") return;
+  await query("DELETE FROM wallet_holds WHERE hold_id = $1", [holdId]);
+}
+
+// Called at startup. A hold only exists while a request is in flight, so every row
+// still here belongs to a request that died with the previous process.
+export async function releaseOrphanedHolds() {
+  return transaction(async (db) => {
+    const { rows } = await db.query("DELETE FROM wallet_holds RETURNING username, micros");
+    for (const row of rows) {
+      await db.query(
+        "UPDATE clients SET balance_micros = balance_micros + $2::bigint WHERE username = $1",
+        [row.username, row.micros],
+      );
+    }
+    return { holds: rows.length, micros: rows.reduce((sum, row) => sum + Number(row.micros), 0) };
+  });
 }
 
 const trafficCost = (bytes, pricePerGbMicros) => Math.ceil((bytes * pricePerGbMicros) / GIB);

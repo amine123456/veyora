@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import './helpers/database.js';
+import { query } from './helpers/database.js';
 
 const directory = await mkdtemp(path.join(os.tmpdir(), 'proxy-wallet-'));
 const dataFile = path.join(directory, 'state.json');
 process.env.DATA_FILE = dataFile;
 const store = await import('../src/store.js');
+const balance = async (username) => (await store.getClient(username)).balanceMicros;
 
 const GIB = 1024 ** 3;
 const password = 'wallet test password 1';
@@ -93,4 +95,62 @@ test('wallet debits survive a restart through the journal', async () => {
   // A fresh module instance reloads the snapshot and replays the journal from disk.
   const reloaded = await import(`../src/store.js?reload=${Date.now()}`);
   assert.equal((await reloaded.getClient('wallet-g')).balanceMicros, 9_000 - 800);
+});
+
+// Regression: an unlocker request reserves its price and refunds it in a `finally`.
+// That `finally` never runs if the process stops first, and shutdown waits 10 seconds
+// while a request may run for eight minutes — so the customer's money just vanished.
+// A recorded hold makes the next startup give it back.
+test('a hold left behind by a dead process is refunded at startup, exactly once', async () => {
+  const username = 'hold-recovery';
+  await store.createClient(username, 'hold recovery password', 0);
+  await store.creditWallet(username, 10_000);
+
+  // A request starts and takes its price.
+  const holdId = crypto.randomUUID();
+  assert.equal(await store.reserveFunds(username, 800, { holdId, reason: 'unlock' }), true);
+  assert.equal(await balance(username), 9_200);
+  const { rows: held } = await query('SELECT micros, reason FROM wallet_holds WHERE hold_id = $1', [holdId]);
+  assert.equal(held.length, 1);
+  assert.equal(Number(held[0].micros), 800);
+
+  // The process dies here. The next one refunds whatever was still held.
+  const recovered = await store.releaseOrphanedHolds();
+  assert.deepEqual([recovered.holds, recovered.micros], [1, 800]);
+  assert.equal(await balance(username), 10_000);
+
+  // Running recovery again must not credit a second time.
+  assert.deepEqual(await store.releaseOrphanedHolds(), { holds: 0, micros: 0 });
+  assert.equal(await balance(username), 10_000);
+
+  // And a late refund for a hold that recovery already settled is a no-op, so the
+  // request finishing after recovery cannot double-credit either.
+  await store.releaseFunds(username, 800, { holdId });
+  assert.equal(await balance(username), 10_000);
+});
+
+test('a hold is dropped when the money is earned, so startup never refunds it', async () => {
+  const username = 'hold-settled';
+  await store.createClient(username, 'hold settled password', 0);
+  await store.creditWallet(username, 5_000);
+
+  const holdId = crypto.randomUUID();
+  assert.equal(await store.reserveFunds(username, 1_200, { holdId }), true);
+  await store.settleHold(holdId);
+  assert.equal(await balance(username), 3_800);
+
+  assert.deepEqual(await store.releaseOrphanedHolds(), { holds: 0, micros: 0 });
+  assert.equal(await balance(username), 3_800, 'earned money must stay earned across a restart');
+});
+
+test('a hold is only recorded when the balance actually covered it', async () => {
+  const username = 'hold-broke';
+  await store.createClient(username, 'hold broke password', 0);
+  await store.creditWallet(username, 100);
+
+  const holdId = crypto.randomUUID();
+  assert.equal(await store.reserveFunds(username, 900, { holdId }), false);
+  const { rows } = await query('SELECT 1 FROM wallet_holds WHERE hold_id = $1', [holdId]);
+  assert.equal(rows.length, 0, 'a refused reservation must not leave a hold to refund');
+  assert.equal(await balance(username), 100);
 });

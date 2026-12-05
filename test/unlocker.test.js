@@ -280,11 +280,15 @@ test('404s are billed, other client errors are returned unbilled, premium sites 
     assert.equal(bad.json.billedMicros, 0);
     assert.equal(bad.json.attempts.length, 1); // another IP would not change a 400
 
-    // Every attempt returned a tiny page: it is really that small, so it is billed.
+    // Every attempt returned a tiny page: it is really that small, so it is billed --
+    // but the caller is told it was flagged, so a soft block is never passed off as a
+    // clean success.
     const tiny = await call({ url: 'https://shop.example/tiny' }, { key });
     assert.equal(tiny.json.body, '<html>ok</html>');
     assert.equal(tiny.json.attempts.length, 4);
     assert.equal(tiny.json.billedMicros, 800);
+    assert.equal(tiny.json.success, true);
+    assert.match(tiny.json.warning, /under 512 bytes/);
 
     const image = await call({ url: 'https://other.example/logo.png' }, { key });
     assert.equal(image.json.encoding, 'base64');
@@ -975,4 +979,43 @@ test('the default limit is 20 requests at a time per account', async () => {
   } finally {
     if (before !== undefined) process.env.UNLOCKER_MAX_CONCURRENT_PER_ACCOUNT = before;
   }
+});
+
+// One request must not be able to spend more than it could ever earn. lacentrale.fr
+// averaged 34 attempts per request in production, and with solver fees counted that is
+// several times the price of the request. The ceiling stops buying attempts; whatever
+// page we already have is still returned.
+test('a request stops climbing the ladder once it has spent its cost ceiling', async () => {
+  const bigChallenge = CHALLENGE.replace('</body>', `${'<!-- padding -->'.repeat(8800)}</body>`);
+  assert.ok(bigChallenge.length > 120 * 1024 && bigChallenge.length < 150 * 1024, `padding size ${bigChallenge.length}`);
+  const warnings = [];
+  const log = { warn: (line) => warnings.push(line), error() {}, info() {} };
+
+  // Each attempt costs about 20 micros of bandwidth at the harness's 150k/GiB, so a
+  // 45-micro ceiling has to bite before the fourth attempt.
+  await harness((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end(bigChallenge);
+  }, { config: { maxAttempts: 4, maxCostPerRequestMicros: 45 }, log }, async ({ call }) => {
+    const { key } = await customer();
+    const blocked = await call({ url: 'https://shop.example/' }, { key });
+    assert.equal(blocked.status, 502);
+    assert.equal(blocked.json.billedMicros, 0, 'a blocked page is never charged for');
+    assert.ok(blocked.json.attempts.length < 4, `expected the ladder to stop early, got ${blocked.json.attempts.length} attempts`);
+    assert.ok(
+      warnings.some((line) => /cost ceiling/.test(line)),
+      `expected a ceiling warning, got ${JSON.stringify(warnings)}`,
+    );
+  });
+
+  // Without a ceiling the same request walks the whole ladder, so the test above is
+  // measuring the ceiling and not some other limit.
+  await harness((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end(bigChallenge);
+  }, { config: { maxAttempts: 4 } }, async ({ call }) => {
+    const { key } = await customer();
+    const blocked = await call({ url: 'https://shop.example/' }, { key });
+    assert.equal(blocked.json.attempts.length, 4);
+  });
 });

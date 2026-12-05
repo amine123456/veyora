@@ -4,7 +4,7 @@ import { createGateway } from './gateway.js';
 import { createPaymentServer } from './payments.js';
 import { createShutdown } from './shutdown.js';
 import { migrate } from './db.js';
-import { drain } from './store.js';
+import { drain, releaseOrphanedHolds } from './store.js';
 import { browserAvailable, fetchWithBrowser, fetchWithCamoufox, reapStaleBrowsers } from './browser-fetcher.js';
 import { camoufoxAvailable } from './camoufox-launcher.js';
 import { curlAvailable, fetchWithCurl } from './curl-fetcher.js';
@@ -33,6 +33,11 @@ function close(server) {
 async function main() {
   const migrations = await migrate();
   if (migrations.length) console.log(`Database migrated: ${migrations.join(', ')}`);
+  // A wallet hold only exists while a request is in flight, so anything still held
+  // belongs to a request that died with the previous process. Give it back before
+  // serving anyone.
+  const orphaned = await releaseOrphanedHolds();
+  if (orphaned.holds) console.log(`Refunded ${orphaned.holds} wallet hold(s) left by the previous run (${orphaned.micros} micros)`);
   const gateway = gatewayConfig();
   const payments = paymentConfig();
   const pricing = pricingConfig();

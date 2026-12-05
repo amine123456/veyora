@@ -221,6 +221,14 @@ export function unlockerConfig() {
     solverRelayHost: process.env.SOLVER_RELAY_HOST?.trim() || '',
     solverRelayPort: process.env.SOLVER_RELAY_PORT ? integer('SOLVER_RELAY_PORT', 0, { max: 65535 }) : 0,
     solverSurchargeMicros: process.env.UNLOCKER_SOLVER_SURCHARGE_MICROS ? integer('UNLOCKER_SOLVER_SURCHARGE_MICROS', 5000, { min: 0, max: 1_000_000 }) : 5000,
+    // What one solved CAPTCHA costs us at the solver, so the cost ledger counts it.
+    // Solverify was about $0.04 a solve in November 2026. Bandwidth alone understated
+    // the cost of a solver-backed request by more than an order of magnitude.
+    solverCostPerSolveMicros: integer('SOLVER_COST_PER_SOLVE_MICROS', 40_000, { min: 0, max: 10_000_000 }),
+    // Safety valve: once one request has cost this much in bandwidth plus solver fees,
+    // stop climbing the ladder. Without it a single hard site can spend several times
+    // what the request can ever earn — lacentrale.fr averaged 34 attempts per request.
+    maxCostPerRequestMicros: integer('UNLOCKER_MAX_COST_PER_REQUEST_MICROS', 50_000, { min: 100, max: 100_000_000 }),
     humanSolverEnabled: boolean('HUMAN_SOLVER_ENABLED', false),
     solverTaskTtlMs: integer('SOLVER_TASK_TTL_MS', 300_000, { min: 10_000, max: 3_600_000 }),
     solverMaxPending: integer('SOLVER_MAX_PENDING', 50, { max: 10_000 }),

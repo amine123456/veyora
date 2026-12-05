@@ -5,7 +5,7 @@ import { upstreamAuthorization, upstreamEndpoint } from "./auth.js";
 import { fetchThroughProxy, chromeHeaders } from "./fetcher.js";
 import { createLedger } from "./ledger.js";
 import { resolveTarget } from "./gateway.js";
-import { authenticateApiKey, insertUsageEvent, releaseFunds, reserveFunds, returnSandboxLive, sandboxLiveUsed, takeSandboxLive } from "./store.js";
+import { authenticateApiKey, insertUsageEvent, releaseFunds, reserveFunds, returnSandboxLive, sandboxLiveUsed, settleHold, takeSandboxLive } from "./store.js";
 import { feedCatalogMap } from "./feeds-store.js";
 import { scenarioList, simulate } from "./sandbox.js";
 import * as siteKnowledge from "./site-knowledge.js";
@@ -418,6 +418,9 @@ export function createUnlocker({
   const poolOf = (rung) => rung.replace(/^ref-/, "").replace(/^browser-/, "").replace(/^camoufox-/, "").replace(/^flaresolverr-/, "").replace(/^solver-/, "");
   const poolForStep = (step) => pools[Math.min(step, pools.length - 1)];
   const costPerGb = { residential: pricing.costResidentialPerGbMicros, mobile: pricing.costMobilePerGbMicros };
+  // Explicit, so a config without the key means "no ceiling" rather than every
+  // comparison against undefined silently being false.
+  const costCeilingMicros = config.maxCostPerRequestMicros ?? Infinity;
   let browserActive = 0;
 
   async function checkTarget(url) {
@@ -640,7 +643,10 @@ export function createUnlocker({
     return `${endpoint.host}:${endpoint.port}:${proxyUser}:${proxyPass}`;
   }
 
-  async function solverFetchOnExit(exit, username, country, startUrl, originalDeadline, aborted = () => false) {
+  // `spend` is a counter the caller owns, so solves already paid for are still counted
+  // when this throws. A request that bought three solves and then failed cost us the
+  // same as one that bought three and succeeded.
+  async function solverFetchOnExit(exit, username, country, startUrl, originalDeadline, aborted = () => false, spend = { solves: 0 }) {
     // The solver rung needs at least 200s total: ~40s FlareSolverr + ~120s Solverify
     // + headroom for retries. Extend the deadline if earlier rungs ate the budget.
     const deadline = Math.max(originalDeadline, Date.now() + 200_000);
@@ -702,6 +708,7 @@ export function createUnlocker({
             deadlineMs: Math.max(deadline, Date.now() + 150_000),
           });
           if (solution?.token) {
+            spend.solves += 1;
             if (camoufoxFetchImpl) {
               try {
                 const browserResult = await browserFetchOnExit(currentExit, username, country, startUrl, deadline, { useCamoufox: true });
@@ -748,6 +755,7 @@ export function createUnlocker({
         throw err;
       }
       if (solution) {
+        spend.solves += 1;
         log.info?.(`Solver got cookies for ${startUrl.hostname}, storing ${solution.cookies.length} cookie(s) and retrying`);
         for (const c of solution.cookies) {
           const cookieStr = c.domain ? `${c.name}=${c.value}; Domain=.${c.domain}` : `${c.name}=${c.value}`;
@@ -854,6 +862,14 @@ export function createUnlocker({
     let bestOutcome = null;
     let lastError = null;
     let solverUsed = false;
+    // Paid solves bought while serving this one request, counted even if it ends up
+    // failing. Owned here rather than inside solverFetchOnExit so the count survives
+    // that function throwing.
+    const solverSpend = { solves: 0 };
+    const solveCostMicros = config.solverCostPerSolveMicros ?? 0;
+    const spentSoFar = () =>
+      Object.entries(wireByPool).reduce((sum, [pool, bytes]) => sum + (bytes * (costPerGb[pool] ?? 0)) / GIB, 0)
+      + solverSpend.solves * solveCostMicros;
 
     const cached = solverQueue?.cookiesFor(site);
     if (cached) {
@@ -953,7 +969,7 @@ export function createUnlocker({
         let result;
         const exitCountry = countryForPool(exit.pool);
         if (isSolverRung(rung)) {
-          result = await solverFetchOnExit(exit, username, exitCountry, url, deadline, aborted);
+          result = await solverFetchOnExit(exit, username, exitCountry, url, deadline, aborted, solverSpend);
         } else if (isFlareSolverrRung(rung)) {
           result = await flareSolverrFetchOnExit(exit, exitCountry, url, deadline);
         } else if (isBrowserRung(rung)) {
@@ -1075,9 +1091,23 @@ export function createUnlocker({
           if (!isSolverRung(nextRung) || poolOf(nextRung) === poolOf(rung)) break;
         }
       }
+      // Safety valve, checked on both the success and the error path. One request can
+      // otherwise spend several times what it could ever earn: the page is still
+      // returned if we have one, it just stops buying more attempts.
+      const spent = spentSoFar();
+      if (spent >= costCeilingMicros) {
+        log.warn?.(`Unlocker: ${site} hit the per-request cost ceiling after ${attempts.length} attempt(s) `
+          + `(${Math.round(spent)} micros: ${solverSpend.solves} solve(s) + bandwidth, ceiling ${costCeilingMicros}); stopping`);
+        break;
+      }
     }
     if (siteWaf.get(site) === "datadome") log.info?.(`Unlocker: ${site} loop ended: attempts=${attempts.length} bestOutcome=${bestOutcome} aborted=${aborted()} deadline_left=${Math.round((deadline - Date.now()) / 1000)}s`);
 
+    // "small" is billed: it is only ever settled on after every rung has been tried
+    // (the loop breaks on "ok" and "final" only), so a page that came back the same
+    // tiny size from every exit is almost certainly really that size. The caller is
+    // told it was flagged, though — see the warning on the response — because the one
+    // thing we must not do is present a possible soft block as a clean success.
     const billable = bestOutcome === "ok" || bestOutcome === "small";
     if (billable) {
       sessions.set(exitKey, exit, sessionTtlMs);
@@ -1087,7 +1117,10 @@ export function createUnlocker({
     } else {
       sessions.delete(exitKey);
     }
-    const costMicros = Object.entries(wireByPool).reduce((sum, [pool, bytes]) => sum + (bytes * costPerGb[pool]) / GIB, 0);
+    // Cost is bandwidth plus what the solver charged. Counting bandwidth alone made a
+    // solver-backed request look about a hundred times cheaper than it was, so the
+    // ledger's losing-money check could never fire on the sites that actually lose it.
+    const costMicros = spentSoFar();
     return {
       billable,
       // "retry" here means the site kept answering 5xx; that page is returned unbilled.
@@ -1099,6 +1132,8 @@ export function createUnlocker({
       wireBytes: Object.values(wireByPool).reduce((a, b) => a + b, 0),
       costMicros,
       solverUsed,
+      solves: solverSpend.solves,
+      solverCostMicros: solverSpend.solves * solveCostMicros,
       ms: Date.now() - started,
       site,
     };
@@ -1338,6 +1373,7 @@ export function createUnlocker({
     const url = await checkTarget(input.url);
     const priceMicros = priceFor(url.hostname);
 
+    const holdId = crypto.randomUUID();
     const release = acquire(client.username, testMode ? (config.sandboxMaxConcurrentPerAccount ?? 2) : config.maxConcurrentPerAccount);
     // A caller that stops its script must be able to start again right away: its abandoned
     // requests no longer count against the account once the connection is gone.
@@ -1351,10 +1387,12 @@ export function createUnlocker({
           throw new PublicError(429, `Sandbox allowance used up (${config.sandboxLiveDaily} live test requests per day). `
             + `Simulated pages at https://${config.sandboxHost}/ stay free and unlimited; add funds and use a live key to continue on real sites.`);
         }
-      } else if (!(await reserveFunds(client.username, priceMicros))) {
+      } else if (!(await reserveFunds(client.username, priceMicros, { holdId, reason: "unlock" }))) {
         throw new PublicError(402, "Insufficient balance. Top up your wallet to keep unlocking.");
       }
-      const refund = () => (testMode ? sandboxStore.giveBack(client.username) : releaseFunds(client.username, priceMicros));
+      // The hold is recorded in the database, so if this process dies mid-request the
+      // next startup gives the money back instead of silently keeping it.
+      const refund = () => (testMode ? sandboxStore.giveBack(client.username) : releaseFunds(client.username, priceMicros, { holdId }));
       let outcome;
       try {
         const callerCountry = input.country ?? null;
@@ -1369,6 +1407,8 @@ export function createUnlocker({
       const delivered = !hungUp(response);
       const charged = outcome.billable && delivered;
       if (!charged) await refund();
+      // Earned: drop the hold so startup recovery does not hand it back later.
+      else if (!testMode) await settleHold(holdId);
       if (outcome.billable && !delivered) log.info?.(`Unlocker: ${outcome.site} came back after the caller disconnected (${outcome.ms} ms); not charged`);
       // Solver surcharge: only when the solver was used, the page was delivered, and the wallet covers it.
       let solverSurcharge = 0;
@@ -1392,6 +1432,8 @@ export function createUnlocker({
         solverSurchargeMicros: solverSurcharge || undefined,
         sandbox: testMode || undefined,
         costMicros: Math.round(outcome.costMicros * 1000) / 1000,
+        solves: outcome.solves || undefined,
+        solverCostMicros: outcome.solverCostMicros || undefined,
         wireBytes: outcome.wireBytes,
         attempts: outcome.attempts.length,
         pools: outcome.attempts.map((attempt) => attempt.pool),
@@ -1429,6 +1471,11 @@ export function createUnlocker({
           url: page.url.href,
           headers,
           encoding,
+          // Say so when the page was delivered but looked like it might be a block,
+          // so a caller can check rather than trust a bare success.
+          ...(outcome.outcome === "small"
+            ? { warning: `Every exit returned an HTML page under ${config.minBodyBytes} bytes. This is usually the real page, but it can be a soft block — compare it with what a browser sees before relying on it.` }
+            : {}),
           ...summary,
         }, body, encoding);
       }
