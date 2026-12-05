@@ -12,9 +12,12 @@ import {
   bindPaymentSession,
   cancelPendingPayment,
   completePayment,
+  changePassword,
   confirmEmail,
   createAccount,
   createApiKey,
+  createResetToken,
+  resetPassword,
   createPendingPayment,
   createSession,
   createVerificationToken,
@@ -126,6 +129,11 @@ const publicFiles = new Map([
   ['/feeds.css', { file: 'feeds.css', type: 'text/css; charset=utf-8' }],
   ['/verify-email', { file: 'verify-email.html', type: html }],
   ['/verify-email.js', { file: 'verify-email.js', type: 'text/javascript; charset=utf-8' }],
+  // One page for both halves of the reset: ask for a link without ?token, choose a new
+  // password with one. A signed-in visitor still gets it, because being signed in on
+  // one device is exactly when you reset a password you have forgotten elsewhere.
+  ['/reset-password', { file: 'reset-password.html', type: html }],
+  ['/reset-password.js', { file: 'reset-password.js', type: 'text/javascript; charset=utf-8' }],
   ['/nav.js', { file: 'nav.js', type: 'text/javascript; charset=utf-8' }],
   ['/docs.css', { file: 'docs.css', type: 'text/css; charset=utf-8' }],
   ['/tokens.css', { file: 'tokens.css', type: 'text/css; charset=utf-8' }],
@@ -582,6 +590,8 @@ export function createPaymentServer(config, { fetchImpl = globalThis.fetch, unlo
   const accountAttempts = authLimiter(config.authAttemptsPerMinute);
   const signupAttempts = authLimiter(SIGNUPS_PER_MINUTE);
   const supportAttempts = authLimiter(5);
+  // Both halves of the reset flow: asking for a link, and spending one.
+  const resetRequests = authLimiter(5);
   const checkoutAttempts = authLimiter(5);
   const deliveryTests = authLimiter(6);
   const feedDownloads = createFeedDownloads({
@@ -633,6 +643,85 @@ export function createPaymentServer(config, { fetchImpl = globalThis.fetch, unlo
         const session = await createSession(client.username);
         response.setHeader('Set-Cookie', sessionCookie(session.token, session.maxAgeSeconds));
         return json(response, 200, { verified: true });
+      }
+
+      // Asks for a reset link. Always answers the same way: whether an address has an
+      // account is not something a stranger gets to find out here.
+      if (request.method === 'POST' && request.url === '/api/forgot-password') {
+        assertSameOrigin(request);
+        if (!String(request.headers['content-type'] ?? '').toLowerCase().startsWith('application/json')) {
+          throw new PublicError(415, 'Content-Type must be application/json');
+        }
+        const key = clientAddress(request);
+        if (!resetRequests.allowed(key)) return json(response, 429, { error: 'Too many requests. Wait a minute and try again.' });
+        resetRequests.fail(key);
+        const input = parseJson(await readBody(request, config.maxBodyBytes));
+        const sent = { sent: true };
+        if (!mailer) return json(response, 200, sent);
+        try {
+          const issued = await createResetToken(input?.email, { cooldownMs: 60_000 });
+          if (issued) await mailer.resetEmail(issued.email, issued.token);
+        } catch (error) {
+          // A send that fails is ours to chase, not something to tell a stranger about.
+          console.error(`Password reset email failed: ${error.message}`);
+        }
+        return json(response, 200, sent);
+      }
+
+      // Spends the link and signs them straight in, so they are not asked to type the
+      // password they have just chosen.
+      if (request.method === 'POST' && request.url === '/api/reset-password') {
+        assertSameOrigin(request);
+        if (!String(request.headers['content-type'] ?? '').toLowerCase().startsWith('application/json')) {
+          throw new PublicError(415, 'Content-Type must be application/json');
+        }
+        const key = clientAddress(request);
+        if (!resetRequests.allowed(key)) return json(response, 429, { error: 'Too many attempts. Wait a minute and try again.' });
+        const input = parseJson(await readBody(request, config.maxBodyBytes));
+        if (!input?.token || typeof input.token !== 'string') return json(response, 400, { error: 'Missing token' });
+        let client;
+        try {
+          client = await hashing(() => resetPassword(input.token, input?.password));
+        } catch (error) {
+          if (error.code) throw new PublicError(400, error.message);
+          throw error;
+        }
+        if (!client) {
+          resetRequests.fail(key);
+          return json(response, 400, { error: 'This reset link is invalid or has expired. Ask for a new one.' });
+        }
+        const session = await createSession(client.username);
+        response.setHeader('Set-Cookie', sessionCookie(session.token, session.maxAgeSeconds));
+        return json(response, 200, accountView(client, config.proxyEndpoint, config.stickySessionSeconds, offer));
+      }
+
+      // Changes the password from inside the dashboard. The current one is required.
+      if (request.method === 'POST' && request.url === '/api/change-password') {
+        assertSameOrigin(request);
+        if (!String(request.headers['content-type'] ?? '').toLowerCase().startsWith('application/json')) {
+          throw new PublicError(415, 'Content-Type must be application/json');
+        }
+        const key = clientAddress(request);
+        if (!accountAttempts.allowed(key)) return json(response, 429, { error: 'Too many attempts. Wait a minute and try again.' });
+        const client = await getSessionClient(sessionToken(request));
+        if (!client) return json(response, 401, { error: 'Not signed in' });
+        const input = parseJson(await readBody(request, config.maxBodyBytes));
+        let changed;
+        try {
+          changed = await hashing(() => changePassword(client.username, input?.currentPassword, input?.password));
+        } catch (error) {
+          if (error.code) throw new PublicError(400, error.message);
+          throw error;
+        }
+        if (!changed) {
+          accountAttempts.fail(key);
+          return json(response, 403, { error: 'That is not your current password.' });
+        }
+        // Changing the password drops every session, including this one, so issue a
+        // fresh one rather than signing them out of the page they are standing on.
+        const session = await createSession(client.username);
+        response.setHeader('Set-Cookie', sessionCookie(session.token, session.maxAgeSeconds));
+        return json(response, 200, { ok: true });
       }
 
       if (request.method === 'POST' && request.url === '/api/resend-verification') {

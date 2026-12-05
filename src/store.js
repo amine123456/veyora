@@ -447,6 +447,76 @@ export async function confirmEmail(token) {
   return rows[0] ? publicClient(rows[0]) : null;
 }
 
+// ---- Password reset and change ------------------------------------------------
+const RESET_TOKEN_TTL_MS = 60 * 60 * 1000;
+
+// Issues a reset token, or null when the address is unknown, disabled, or had one
+// issued less than cooldownMs ago. Callers must answer a visitor the same way in
+// every case, or this becomes a way to ask which email addresses have accounts.
+export async function createResetToken(email, { cooldownMs = 60_000 } = {}) {
+  const normalized = normalizeEmail(email);
+  if (!normalized) return null;
+  const token = crypto.randomBytes(32).toString("base64url");
+  const now = Date.now();
+  const { rows } = await query(
+    `UPDATE clients SET reset_token = $2, reset_expires_at = $3
+     WHERE email = $1 AND enabled AND (reset_expires_at IS NULL OR reset_expires_at <= $4)
+     RETURNING username, email`,
+    [normalized, sessionKey(token), new Date(now + RESET_TOKEN_TTL_MS), new Date(now + RESET_TOKEN_TTL_MS - cooldownMs)],
+  );
+  return rows[0] ? { token, username: rows[0].username, email: rows[0].email } : null;
+}
+
+// Spends a reset token. Every session is dropped: whoever asked for the reset is
+// usually locked out, and anyone else holding a session should not keep it. Receiving
+// the email proves control of the address, so this also counts as verifying it —
+// otherwise an unverified account could reset its password and still not get in.
+export async function resetPassword(token, password) {
+  if (typeof token !== "string" || !token) return null;
+  if (typeof password !== "string" || password.length < 10 || password.length > 256) {
+    throw accountError("WEAK_PASSWORD", "Password must be 10-256 characters");
+  }
+  const record = await hashPassword(password);
+  return transaction(async (db) => {
+    const { rows } = await db.query(
+      `UPDATE clients SET web_salt = $2, web_hash = $3, email_verified = true,
+              reset_token = NULL, reset_expires_at = NULL
+       WHERE reset_token = $1 AND reset_expires_at > $4 AND enabled RETURNING *`,
+      [sessionKey(token), record.salt, record.hash, new Date()],
+    );
+    if (!rows[0]) return null;
+    await db.query("DELETE FROM sessions WHERE username = $1", [rows[0].username]);
+    return publicClient(rows[0]);
+  });
+}
+
+// Changes the password of a signed-in account. The current one is required, so a
+// stolen session cannot lock the owner out of their own account, and every session is
+// dropped afterwards so the thief loses theirs.
+export async function changePassword(username, currentPassword, password) {
+  if (typeof password !== "string" || password.length < 10 || password.length > 256) {
+    throw accountError("WEAK_PASSWORD", "Password must be 10-256 characters");
+  }
+  const client = await findClient(username);
+  // An unknown account still pays for a hash, so timing says nothing.
+  const expectedHex = client?.web_hash ?? DUMMY_HASH;
+  const actual = await hashPassword(
+    typeof currentPassword === "string" ? currentPassword : "",
+    client?.web_salt ?? DUMMY_SALT,
+  );
+  const expected = Buffer.from(expectedHex, "hex");
+  const supplied = Buffer.from(actual.hash, "hex");
+  // Length-checked before timingSafeEqual, which throws on a mismatch.
+  const valid = expected.length === supplied.length && crypto.timingSafeEqual(expected, supplied);
+  if (!valid || !client || !client.enabled) return false;
+  const record = await hashPassword(password);
+  await transaction(async (db) => {
+    await db.query("UPDATE clients SET web_salt = $2, web_hash = $3 WHERE username = $1", [username, record.salt, record.hash]);
+    await db.query("DELETE FROM sessions WHERE username = $1", [username]);
+  });
+  return true;
+}
+
 export async function verifyAccount(email, password) {
   if (typeof password !== "string" || password.length > 256) return null;
   const normalized = normalizeEmail(email);
@@ -454,7 +524,11 @@ export async function verifyAccount(email, password) {
   // Unknown emails still pay for a hash so response time does not reveal which emails exist.
   const expectedHex = client?.web_hash ?? DUMMY_HASH;
   const actual = await hashPassword(password, client?.web_salt ?? DUMMY_SALT);
-  const valid = crypto.timingSafeEqual(Buffer.from(expectedHex, "hex"), Buffer.from(actual.hash, "hex"));
+  const expected = Buffer.from(expectedHex, "hex");
+  const supplied = Buffer.from(actual.hash, "hex");
+  // Length-checked first: timingSafeEqual throws when the lengths differ, which a
+  // stored hash of an unexpected length would turn into a 500 rather than a refusal.
+  const valid = expected.length === supplied.length && crypto.timingSafeEqual(expected, supplied);
   if (!valid || !client || !client.enabled) return null;
   return publicClient(client);
 }

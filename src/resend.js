@@ -38,5 +38,26 @@ export function createMailer({ apiKey, fromAddress, baseUrl, fetchImpl = globalT
     });
   }
 
-  return { send, verificationEmail };
+  function resetEmail(to, token) {
+    const link = `${baseUrl}/reset-password?token=${encodeURIComponent(token)}`;
+    return send({
+      to,
+      subject: "Reset your Veyora password",
+      html: `<!DOCTYPE html><html><body style="margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#f5f5f4">
+<div style="max-width:480px;margin:40px auto;background:#fff;border-radius:12px;overflow:hidden">
+  <div style="background:#161615;padding:24px 32px;text-align:center">
+    <span style="color:#FFDD1F;font-size:22px;font-weight:700;letter-spacing:-0.5px">veyora</span>
+  </div>
+  <div style="padding:32px">
+    <h1 style="margin:0 0 16px;font-size:20px;color:#161615">Reset your password</h1>
+    <p style="margin:0 0 24px;font-size:15px;color:#444;line-height:1.5">Click the button below to choose a new password. Signing in again on your other devices will be needed afterwards.</p>
+    <a href="${link}" style="display:inline-block;background:#FFDD1F;color:#161615;font-weight:600;font-size:15px;padding:12px 32px;border-radius:8px;text-decoration:none">Choose a new password</a>
+    <p style="margin:24px 0 0;font-size:13px;color:#888;line-height:1.5">If you didn't ask for this, ignore this email and nothing changes. The link expires in an hour.</p>
+    <p style="margin:16px 0 0;font-size:12px;color:#aaa;word-break:break-all">Or copy this link: ${link}</p>
+  </div>
+</div></body></html>`,
+    });
+  }
+
+  return { send, verificationEmail, resetEmail };
 }

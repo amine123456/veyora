@@ -5,7 +5,7 @@ import { LegacyScripts } from '@/components/legacy-scripts';
 // autoComplete/required/maxLength/placeholder, the data-toggle-password button, the
 // data-auth="login" form (no Turnstile — public/auth.js only mounts it for signup, so
 // none is added here either) and the data-slides/.is-on/data-dot carousel are unchanged;
-// only markup/classes are restyled. No "Forgot password" link exists live, so none is added.
+// only markup/classes are restyled. The "Forgot password" link points at /reset-password.
 export const metadata: Metadata = { title: 'Log in | Veyora', robots: 'noindex' };
 
 export default function LoginPage() {
@@ -104,6 +104,9 @@ export default function LoginPage() {
                 By continuing, you agree to our <a className="vy-link" href="/terms">Terms of Service</a> and{' '}
                 <a className="vy-link" href="/privacy">Privacy Policy</a>. Need help?{' '}
                 <a className="vy-link" href="/support">Contact support</a>.
+              </p>
+              <p className="switch">
+                <a href="/reset-password">Forgot your password?</a>
               </p>
               <p className="switch">
                 Don&apos;t have an account? <a href="/signup">Sign up</a>

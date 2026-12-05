@@ -161,3 +161,97 @@ test('resend-verification rejects wrong password', async () => {
     assert.equal(resend.status, 401);
   });
 });
+
+test('a forgotten password can be reset by email, and the link cannot be reused', async () => {
+  await withServer(async (port) => {
+    const { query } = await import('./helpers/database.js');
+    const email = 'forgot@example.com';
+    const signup = await request(port, { path: '/api/signup', body: { email, password: 'the original password' } });
+    assert.equal(signup.status, 201);
+    const token = extractToken(sentEmails[0].html);
+    await request(port, { path: '/api/verify-email', body: { token } });
+    sentEmails.length = 0;
+
+    // An address with no account and one with an account must be indistinguishable.
+    const stranger = await request(port, { path: '/api/forgot-password', body: { email: 'nobody@example.com' } });
+    assert.equal(stranger.status, 200);
+    assert.deepEqual(stranger.json, { sent: true });
+    assert.equal(sentEmails.length, 0, 'no email for an address with no account');
+
+    const asked = await request(port, { path: '/api/forgot-password', body: { email } });
+    assert.equal(asked.status, 200);
+    assert.deepEqual(asked.json, { sent: true });
+    assert.equal(sentEmails.length, 1);
+    assert.match(sentEmails[0].subject, /Reset your Veyora password/);
+    const resetToken = extractToken(sentEmails[0].html);
+    assert.ok(resetToken);
+
+    // Asking again straight away reuses the link already sent rather than flooding the inbox.
+    await request(port, { path: '/api/forgot-password', body: { email } });
+    assert.equal(sentEmails.length, 1, 'the cooldown must stop a second send');
+
+    // A session opened before the reset must not survive it.
+    const before = await request(port, { path: '/api/login', body: { email, password: 'the original password' } });
+    assert.equal(before.status, 200);
+    const staleCookie = cookieOf(before);
+    assert.equal((await request(port, { path: '/api/me', method: 'GET', headers: { cookie: staleCookie } })).status, 200);
+
+    const tooShort = await request(port, { path: '/api/reset-password', body: { token: resetToken, password: 'short' } });
+    assert.equal(tooShort.status, 400);
+    assert.match(tooShort.json.error, /10-256/);
+
+    const reset = await request(port, { path: '/api/reset-password', body: { token: resetToken, password: 'a brand new password' } });
+    assert.equal(reset.status, 200, reset.text);
+    assert.equal(reset.json.email, email);
+    assert.ok(cookieOf(reset), 'the reset signs them in, so they need not retype it');
+
+    assert.equal(
+      (await request(port, { path: '/api/me', method: 'GET', headers: { cookie: staleCookie } })).status, 401,
+      'sessions from before the reset must be gone',
+    );
+    assert.equal((await request(port, { path: '/api/login', body: { email, password: 'the original password' } })).status, 401);
+    assert.equal((await request(port, { path: '/api/login', body: { email, password: 'a brand new password' } })).status, 200);
+
+    // Spent, and gone from the database.
+    const replay = await request(port, { path: '/api/reset-password', body: { token: resetToken, password: 'yet another password' } });
+    assert.equal(replay.status, 400);
+    const { rows } = await query('SELECT reset_token FROM clients WHERE email = $1', [email]);
+    assert.equal(rows[0].reset_token, null);
+    assert.equal((await request(port, { path: '/api/login', body: { email, password: 'a brand new password' } })).status, 200);
+  });
+});
+
+test('changing a password needs the current one and signs other devices out', async () => {
+  await withServer(async (port) => {
+    const email = 'change@example.com';
+    const signup = await request(port, { path: '/api/signup', body: { email, password: 'the first password' } });
+    await request(port, { path: '/api/verify-email', body: { token: extractToken(sentEmails[0].html) } });
+
+    const deviceOne = cookieOf(await request(port, { path: '/api/login', body: { email, password: 'the first password' } }));
+    const deviceTwo = cookieOf(await request(port, { path: '/api/login', body: { email, password: 'the first password' } }));
+
+    assert.equal((await request(port, { path: '/api/change-password', body: { password: 'a second password' } })).status, 401,
+      'a guest cannot change anyone\'s password');
+
+    const wrong = await request(port, {
+      path: '/api/change-password', headers: { cookie: deviceTwo },
+      body: { currentPassword: 'not the password', password: 'a second password' },
+    });
+    assert.equal(wrong.status, 403);
+    assert.equal((await request(port, { path: '/api/login', body: { email, password: 'the first password' } })).status, 200);
+
+    const changed = await request(port, {
+      path: '/api/change-password', headers: { cookie: deviceTwo },
+      body: { currentPassword: 'the first password', password: 'a second password' },
+    });
+    assert.equal(changed.status, 200, changed.text);
+    const fresh = cookieOf(changed);
+    assert.ok(fresh, 'the device that changed it stays signed in');
+
+    assert.equal((await request(port, { path: '/api/me', method: 'GET', headers: { cookie: deviceOne } })).status, 401,
+      'the other device is signed out');
+    assert.equal((await request(port, { path: '/api/me', method: 'GET', headers: { cookie: fresh } })).status, 200);
+    assert.equal((await request(port, { path: '/api/login', body: { email, password: 'the first password' } })).status, 401);
+    assert.equal((await request(port, { path: '/api/login', body: { email, password: 'a second password' } })).status, 200);
+  });
+});
