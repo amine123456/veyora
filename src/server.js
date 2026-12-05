@@ -121,6 +121,22 @@ async function main() {
   process.once('SIGINT', shutdown);
 }
 
+// Several background writes are started without being awaited (usage events, the cost
+// ledger, site knowledge). A rejection in one of those would otherwise terminate the
+// process on Node's default behaviour, dropping every proxy tunnel and in-flight unlock
+// for what is usually a failed write. Log it and keep serving.
+process.on('unhandledRejection', (reason) => {
+  const detail = reason instanceof Error ? (reason.stack ?? reason.message) : String(reason);
+  console.error(`Unhandled rejection (continuing): ${detail}`);
+});
+
+// An uncaught exception leaves state unknown, so this still exits — but it exits having
+// said what happened, which the default does not. systemd restarts the service.
+process.on('uncaughtException', (error) => {
+  console.error(`Uncaught exception, exiting: ${error?.stack ?? error}`);
+  process.exit(1);
+});
+
 main().catch((error) => {
   console.error(`Startup failed: ${error instanceof Error ? error.message : 'unknown error'}`);
   process.exitCode = 1;

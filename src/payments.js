@@ -1309,8 +1309,20 @@ export function createPaymentServer(config, { fetchImpl = globalThis.fetch, unlo
 
       return json(response, 404, { error: 'Not found' });
     } catch (error) {
-      const status = error instanceof PublicError ? error.status : 500;
-      const message = error instanceof PublicError ? error.message : 'Internal server error';
+      const expected = error instanceof PublicError;
+      const status = expected ? error.status : 500;
+      let message = expected ? error.message : 'Internal server error';
+      if (!expected) {
+        // A failure the code did not plan for. Without this line the only trace of a
+        // broken signup, checkout or delivery save is the 500 the caller received.
+        // The reference goes to the customer too, so a support report can be matched
+        // to the log without them quoting anything sensitive.
+        const reference = crypto.randomBytes(6).toString('hex');
+        let where = '(unparsable url)';
+        try { where = new URL(request.url, 'http://local').pathname; } catch { /* keep the placeholder */ }
+        console.error(`Payment API error ${reference} on ${request.method} ${where}: ${error?.stack ?? error}`);
+        message = `Internal server error (reference ${reference})`;
+      }
       if (status === 413 && !response.headersSent) response.setHeader('Connection', 'close');
       return json(response, status, { error: message });
     }

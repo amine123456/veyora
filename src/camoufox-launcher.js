@@ -22,11 +22,19 @@ async function getPlaywright() {
   throw new Error("Neither playwright nor patchright is installed");
 }
 
+// Camoufox's launch_server() gives Playwright no bind address, and Playwright then
+// listens on every interface: the browser server would accept connections from the
+// internet, and whoever reaches it drives a real browser on this machine. There is no
+// option to pass through, so this builds the same config, pins the host to loopback,
+// and runs the same bundled Node launcher itself.
 const LAUNCH_SCRIPT = `
-import sys, json, warnings
+import base64, json, subprocess, sys, warnings
+from pathlib import Path
 warnings.filterwarnings("ignore", category=UserWarning)
 
-from camoufox.server import launch_server
+import orjson
+from camoufox.server import LAUNCH_SCRIPT as NODE_LAUNCHER, get_nodejs, to_camel_case_dict
+from camoufox.utils import launch_options
 
 conf = json.loads(sys.argv[1])
 proxy = conf.get("proxy")
@@ -43,7 +51,22 @@ kwargs = dict(
 if addons:
     kwargs["addons"] = addons
 
-launch_server(**kwargs)
+config = launch_options(**kwargs)
+# The Node side rejects a null proxy, so drop the key when there is none.
+if config.get("proxy") is None:
+    config.pop("proxy", None)
+config["host"] = "127.0.0.1"
+
+nodejs = get_nodejs()
+child = subprocess.Popen(
+    [nodejs, str(NODE_LAUNCHER)],
+    cwd=Path(nodejs).parent / "package",
+    stdin=subprocess.PIPE,
+    text=True,
+)
+child.stdin.write(base64.b64encode(orjson.dumps(to_camel_case_dict(config))).decode())
+child.stdin.close()
+sys.exit(child.wait())
 `;
 
 const XVFB_DISPLAY = `:${90 + (process.pid % 10)}`;
