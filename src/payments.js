@@ -51,6 +51,7 @@ import {
   updatePeriodEnd,
   findSubscriptionByStripe,
   recordStripeEvent,
+  stripeEventSeen,
   recordDeliveryTest,
 } from './feeds-store.js';
 import { DeliveryConfigError, SECRET_FIELDS, keepSavedSecrets, missingSecret, validateDeliveryInput } from './delivery-config.js';
@@ -466,6 +467,13 @@ function parseJson(payload) {
 
 const SESSION_COOKIE = '__Host-proxora_session';
 const SIGNUPS_PER_MINUTE = 5;
+
+// How often a feed is delivered sets what it costs: a weekly feed is 0.6 of the daily
+// rate and a monthly one 0.3. Creation and any later change both price through here, so
+// the two can never disagree about what a frequency is worth.
+const FREQUENCIES = ['daily', 'weekly', 'monthly'];
+const FREQUENCY_MULTIPLIER = { daily: 1, weekly: 0.6, monthly: 0.3 };
+const feedPriceCents = (feed, frequency) => Math.round(feed.base_price_cents * FREQUENCY_MULTIPLIER[frequency]);
 
 function sessionToken(request) {
   for (const part of String(request.headers.cookie ?? '').split(';')) {
@@ -985,8 +993,15 @@ export function createPaymentServer(config, { fetchImpl = globalThis.fetch, unlo
           throw new PublicError(400, 'Invalid event');
         }
 
-        const isNew = await recordStripeEvent(event.id, event.type);
-        if (!isNew) return json(response, 200, { received: true });
+        // Stripe retries an event until it gets a 2xx. The event is marked processed
+        // only once the work below has succeeded (see the end of this handler), so a
+        // transient failure part-way through a credit leaves the retry able to finish
+        // the job rather than being waved through as a duplicate. Claiming it here
+        // instead would turn one database hiccup into a payment taken and never
+        // credited. Concurrent duplicate deliveries are still safe without a claim:
+        // completePayment keys on the event id under the account row lock, and every
+        // subscription update is guarded by the status it expects to find.
+        if (await stripeEventSeen(event.id)) return json(response, 200, { received: true });
 
         if (event.type === 'checkout.session.completed' && event.data?.object?.payment_status === 'paid') {
           const session = event.data.object;
@@ -1064,6 +1079,8 @@ export function createPaymentServer(config, { fetchImpl = globalThis.fetch, unlo
           console.error(`STRIPE DISPUTE [${tag}]: id=${dispute?.id ?? '?'}, status=${dispute?.status ?? '?'}, amount=${dispute?.amount ?? '?'} ${dispute?.currency ?? '?'}, reason=${dispute?.reason ?? '?'}, payment_intent=${dispute?.payment_intent ?? '?'}`);
         }
 
+        // Everything above succeeded, so the event will not be processed again.
+        await recordStripeEvent(event.id, event.type);
         return json(response, 200, { received: true });
       }
 
@@ -1115,12 +1132,11 @@ export function createPaymentServer(config, { fetchImpl = globalThis.fetch, unlo
           const frequency = String(input?.frequency ?? 'daily');
           const deliveryMethod = String(input?.deliveryMethod ?? 'sftp');
           if (!feedId) throw new PublicError(400, 'Missing feedId');
-          if (!['daily', 'weekly', 'monthly'].includes(frequency)) throw new PublicError(400, 'Invalid frequency');
+          if (!FREQUENCIES.includes(frequency)) throw new PublicError(400, 'Invalid frequency');
           if (!['sftp', 'snowflake', 'webhook', 'manual'].includes(deliveryMethod)) throw new PublicError(400, 'Invalid delivery method');
           const feed = await getFeed(feedId);
           if (!feed || feed.status !== 'active') throw new PublicError(404, 'Feed not available');
-          const multiplier = frequency === 'weekly' ? 0.6 : frequency === 'monthly' ? 0.3 : 1;
-          const priceCents = Math.round(feed.base_price_cents * multiplier);
+          const priceCents = feedPriceCents(feed, frequency);
           try {
             const sub = await createSubscription(client.username, feedId, { frequency, deliveryMethod, priceCents, currency: feed.currency });
             if (config.stripeKey) {
@@ -1269,7 +1285,22 @@ export function createPaymentServer(config, { fetchImpl = globalThis.fetch, unlo
               if (sub.stripe_subscription_id) await resumeStripeSubscription(config, sub.stripe_subscription_id, fetchImpl);
               updates.status = 'active';
             }
-            if (input?.frequency && ['daily', 'weekly', 'monthly'].includes(input.frequency)) updates.frequency = input.frequency;
+            if (input?.frequency !== undefined) {
+              if (!FREQUENCIES.includes(input.frequency)) throw new PublicError(400, 'Invalid frequency');
+              if (input.frequency !== sub.frequency) {
+                // Frequency is what the price is derived from, so changing it on a
+                // subscription Stripe is already billing would hand over daily
+                // deliveries at the monthly rate. That has to go through a price
+                // change, not a field update.
+                if (sub.stripe_subscription_id) {
+                  throw new PublicError(409, 'Changing how often this feed is delivered changes its price. Cancel this subscription and start a new one at the frequency you want, or contact support to move it across for you.');
+                }
+                const feed = await getFeed(sub.feed_id);
+                if (!feed) throw new PublicError(404, 'Feed not found');
+                updates.frequency = input.frequency;
+                updates.priceCents = feedPriceCents(feed, input.frequency);
+              }
+            }
             if (!Object.keys(updates).length) throw new PublicError(400, 'Nothing to update');
             const updated = await updateSubscription(subId, client.username, updates);
             if (!updated) return json(response, 404, { error: 'Subscription not found' });

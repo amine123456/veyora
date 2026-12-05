@@ -208,3 +208,52 @@ test('another account cannot read or change a subscription\'s delivery', async (
     assert.equal(attempt.status, 404);
   });
 });
+
+// Regression: frequency is what the price is derived from (daily 1x, weekly 0.6, monthly
+// 0.3), but PATCH used to write the new frequency without touching price_cents or the
+// Stripe price. A customer could subscribe monthly at 30% of list and then switch to
+// daily, getting daily deliveries at the monthly rate for as long as they liked.
+test('changing how often a feed is delivered re-prices it, and is refused once Stripe is billing it', async () => {
+  await withServer(async (port) => {
+    const { createSubscription, linkStripeSubscription } = await import('../src/feeds-store.js');
+    const signup = await request(port, { path: '/api/signup', body: { email: 'freq@example.com', password: 'long enough password' } });
+    const cookie = await sessionCookie(port, 'freq@example.com');
+    const { rows: [feed] } = await query('SELECT base_price_cents FROM feed_catalog WHERE feed_id = $1', ['mobilede']);
+    const monthly = Math.round(feed.base_price_cents * 0.3);
+
+    // Not paid for yet: the customer may still change their mind, and the price follows.
+    const unpaid = await createSubscription(signup.json.username, 'mobilede', {
+      frequency: 'monthly', deliveryMethod: 'sftp', priceCents: monthly, currency: 'eur',
+    });
+    const upgrade = await request(port, {
+      path: `/api/subscriptions/${unpaid.id}`, method: 'PATCH', headers: { cookie }, body: { frequency: 'daily' },
+    });
+    assert.equal(upgrade.status, 200, upgrade.text);
+    assert.equal(upgrade.json.frequency, 'daily');
+    assert.equal(
+      upgrade.json.price_cents, feed.base_price_cents,
+      'moving monthly -> daily must charge the daily rate',
+    );
+
+    // Once Stripe is billing it, the price lives on Stripe's side, so the field change
+    // alone would be a discount we never agreed to.
+    const paid = await createSubscription(signup.json.username, 'tipcars', {
+      frequency: 'monthly', deliveryMethod: 'sftp', priceCents: monthly, currency: 'eur',
+    });
+    await linkStripeSubscription(paid.id, { stripeSubscriptionId: 'sub_freqtest', stripePriceId: 'price_freqtest' });
+    const refused = await request(port, {
+      path: `/api/subscriptions/${paid.id}`, method: 'PATCH', headers: { cookie }, body: { frequency: 'daily' },
+    });
+    assert.equal(refused.status, 409, refused.text);
+    assert.match(refused.json.error, /changes its price/i);
+    const { rows: [after] } = await query('SELECT frequency, price_cents FROM feed_subscriptions WHERE id = $1', [paid.id]);
+    assert.equal(after.frequency, 'monthly');
+    assert.equal(Number(after.price_cents), monthly);
+
+    // An unknown frequency is still rejected outright.
+    const nonsense = await request(port, {
+      path: `/api/subscriptions/${unpaid.id}`, method: 'PATCH', headers: { cookie }, body: { frequency: 'hourly' },
+    });
+    assert.equal(nonsense.status, 400);
+  });
+});

@@ -158,6 +158,9 @@ export async function updateSubscription(id, username, updates) {
   const params = [id, username];
   if (updates.status) { params.push(updates.status); sets.push(`status = $${params.length}`); }
   if (updates.frequency) { params.push(updates.frequency); sets.push(`frequency = $${params.length}`); }
+  // Frequency and price move together: a caller that changes one must pass the other,
+  // or the subscription would keep charging for the frequency it no longer delivers.
+  if (updates.priceCents !== undefined) { params.push(updates.priceCents); sets.push(`price_cents = $${params.length}`); }
   if (updates.deliveryMethod) { params.push(updates.deliveryMethod); sets.push(`delivery_method = $${params.length}`); }
   if (updates.status === "active" && !updates.skipStarted) sets.push("started_at = COALESCE(started_at, now())");
   if (updates.status === "cancelled") sets.push("cancelled_at = now()");
@@ -409,4 +412,12 @@ export async function recordStripeEvent(eventId, eventType) {
     if (error.code === UNIQUE_VIOLATION) return false;
     throw error;
   }
+}
+
+// Whether an event has already been handled to completion. Checked before the work,
+// while recordStripeEvent is called after it: an event that failed half way is not
+// marked, so Stripe's retry gets another chance instead of being waved through.
+export async function stripeEventSeen(eventId) {
+  const { rows } = await query("SELECT 1 FROM stripe_events WHERE event_id = $1", [eventId]);
+  return rows.length > 0;
 }

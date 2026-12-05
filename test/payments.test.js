@@ -209,3 +209,79 @@ test('landing page serves only allowlisted assets with browser security headers'
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+// Regression: Stripe can deliver checkout.session.completed before bindPaymentSession()
+// has landed. The old handler claimed the event id before doing the work, so that first
+// delivery failed, the event was already marked processed, and every retry was answered
+// "received" without crediting — the customer paid and got nothing.
+test('a webhook that arrives before the checkout session is bound is retried, not swallowed', async () => {
+  process.env.PACKAGES = 'one-gb:1000:200:usd';
+  const webhookSecret = 'whsec_test_only_not_live';
+  const { query } = await import('./helpers/database.js');
+  const store = await import('../src/store.js');
+  const { createPaymentServer } = await import('../src/payments.js');
+
+  const username = 'webhook-race-test';
+  await store.createClient(username, 'webhook race password', 0);
+  const pending = await store.createPendingPayment(username, { id: 'one-gb', bytes: 1000, cents: 200, currency: 'usd' });
+
+  const server = createPaymentServer({
+    stripeKey: 'sk_test_only_not_live',
+    webhookSecret,
+    authAttemptsPerMinute: 30,
+    maxConcurrentAuth: 4,
+    maxBodyBytes: 32_768,
+    stripeTimeoutMs: 1_000,
+    successUrl: 'https://example.test/success',
+    cancelUrl: 'https://example.test/cancel',
+    requestTimeoutMs: 1_000,
+  }, { fetchImpl: async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }) });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+
+  try {
+    const event = {
+      id: 'evt_race_1',
+      type: 'checkout.session.completed',
+      data: { object: {
+        id: 'cs_race_session',
+        client_reference_id: pending.purchaseId,
+        amount_total: 200,
+        currency: 'usd',
+        payment_status: 'paid',
+        metadata: { purchase_id: pending.purchaseId },
+      } },
+    };
+    const body = JSON.stringify(event);
+    const timestamp = Math.floor(Date.now() / 1000);
+    const signature = crypto.createHmac('sha256', webhookSecret).update(`${timestamp}.${body}`).digest('hex');
+    const headers = {
+      'stripe-signature': `t=${timestamp},v1=${signature}`,
+      'content-type': 'application/json',
+      'content-length': Buffer.byteLength(body),
+    };
+
+    // The session is not bound yet, so the credit cannot be matched: this has to fail
+    // in a way Stripe will come back from.
+    const early = await request(port, { path: '/stripe/webhook', body, headers });
+    assert.equal(early.status, 400);
+    assert.equal((await store.getClient(username)).quotaBytes, 0);
+    const claimed = await query('SELECT 1 FROM stripe_events WHERE event_id = $1', [event.id]);
+    assert.equal(claimed.rowCount, 0, 'a half-finished event must not be marked processed');
+
+    // The bind lands and Stripe retries. The customer gets what they paid for.
+    await store.bindPaymentSession(pending.purchaseId, 'cs_race_session');
+    const retried = await request(port, { path: '/stripe/webhook', body, headers });
+    assert.equal(retried.status, 200);
+    assert.equal((await store.getClient(username)).quotaBytes, 1000);
+
+    // Now it is recorded, so any further delivery of the same event is a no-op.
+    const third = await request(port, { path: '/stripe/webhook', body, headers });
+    assert.equal(third.status, 200);
+    assert.equal((await store.getClient(username)).quotaBytes, 1000);
+    const recorded = await query('SELECT 1 FROM stripe_events WHERE event_id = $1', [event.id]);
+    assert.equal(recorded.rowCount, 1);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
