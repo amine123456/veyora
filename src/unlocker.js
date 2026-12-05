@@ -558,6 +558,19 @@ export function createUnlocker({
   const firstFsStep = pools.findIndex((rung) => isFlareSolverrRung(rung));
   const firstSolverStep = pools.findIndex((rung) => isSolverRung(rung));
 
+  // Which rung to jump to once a site's WAF is known. Cloudflare's managed challenge
+  // needs a real challenge solver, so FlareSolverr comes before Camoufox there; Akamai
+  // and AWS WAF are fingerprint checks that stealth Firefox passes natively, so
+  // Camoufox comes first. Expressed as a preference order rather than a chain of ifs
+  // because the earlier version fell through to FlareSolverr whenever Chromium was
+  // missing, sending Akamai sites to the one tool that cannot help them.
+  const browserFirstStep = (waf) => {
+    const order = waf === "cloudflare"
+      ? [firstPatchrightStep, firstFsStep, firstCamoufoxStep]
+      : [firstPatchrightStep, firstCamoufoxStep, firstFsStep];
+    return order.find((step) => step >= 0) ?? -1;
+  };
+
   async function loadKnowledge() {
     try {
       const known = await siteKnowledge.loadAll();
@@ -840,8 +853,7 @@ export function createUnlocker({
         // Browser solves CF JS/Turnstile, AWS WAF JS challenges, and Akamai sensor
         // natively (~5-15s). Only CF managed challenges need heavier tools; the inner
         // loop escalates when the browser fails.
-        const target = firstPatchrightStep >= 0 ? firstPatchrightStep
-          : (firstFsStep >= 0 ? firstFsStep : firstCamoufoxStep);
+        const target = browserFirstStep(waf);
         if (target >= 0) jumpTo = Math.max(jumpTo, target);
       } else {
         if (firstCamoufoxStep >= 0) jumpTo = Math.max(jumpTo, firstCamoufoxStep);
@@ -1001,13 +1013,11 @@ export function createUnlocker({
         const browserFirstWafs = new Set(["cloudflare", "aws", "akamai"]);
         if (outcome === "blocked" && currentWaf) {
           if (browserFirstWafs.has(currentWaf) && !isBrowserRung(rung) && !isSolverRung(rung)) {
-            // CF/AWS/Akamai: HTTP blocked → try Patchright browser (handles JS challenges,
-            // Turnstile, AWS WAF interstitials, Akamai sensor natively)
-            if (firstPatchrightStep >= 0 && step < firstPatchrightStep) {
-              step = firstPatchrightStep - 1;
-            } else if (firstFsStep >= 0 && step < firstFsStep) {
-              step = firstFsStep - 1;
-            }
+            // CF/AWS/Akamai: HTTP blocked → straight to a browser, which handles JS
+            // challenges, Turnstile, AWS WAF interstitials and the Akamai sensor
+            // natively. browserFirstStep picks the right engine for the WAF.
+            const target = browserFirstStep(currentWaf);
+            if (target >= 0 && step < target) step = target - 1;
           } else if (currentWaf === "cloudflare" && isPatchrightRung(rung)) {
             // CF: Patchright blocked → managed challenge; skip Camoufox, go to FlareSolverr
             if (firstFsStep >= 0 && step < firstFsStep) {

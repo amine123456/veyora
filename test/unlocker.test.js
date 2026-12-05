@@ -700,7 +700,11 @@ test('escalation reaches the browser rung when HTTP rungs are blocked', async ()
   });
 });
 
+// A block with no recognisable vendor behind it: no WAF is identified, so the ladder
+// spends its cheap HTTP rungs on fresh IPs before paying for a browser. (When a WAF *is*
+// identified the routing is different on purpose -- see the fast-track test below.)
 test('plain HTTP gets three different IPs before any browser is used', async () => {
+  const PLAIN_BLOCK = '<html><head><title>Forbidden</title></head><body>Request blocked.</body></html>';
   let browserCalls = 0;
   const browserFetch = async ({ url }) => {
     browserCalls += 1;
@@ -711,7 +715,7 @@ test('plain HTTP gets three different IPs before any browser is used', async () 
     served += 1;
     if (served <= 2) {
       res.writeHead(403, { 'content-type': 'text/html' });
-      res.end(CHALLENGE);
+      res.end(PLAIN_BLOCK);
       return;
     }
     res.writeHead(200, { 'content-type': 'text/html' });
@@ -758,11 +762,13 @@ test('a site remembered on a browser rung still gets one quick plain try first',
     const url = new URL('https://shop.example/');
     const kinds = (result) => result.attempts.map((a) => `${a.browser ? 'browser' : 'http'}:${a.outcome}`);
 
-    // HTTP blocked everywhere: the browser rung wins and is remembered.
+    // The block is a Cloudflare challenge, so one cheap HTTP try identifies the WAF and
+    // the ladder goes straight to the browser rather than burning two more IPs on a
+    // challenge no plain request can pass.
     const first = await unlocker.unlock({ username: 'memory', url, country: null, session: null });
-    assert.deepEqual(kinds(first), ['http:blocked', 'http:blocked', 'http:blocked', 'browser:ok']);
+    assert.deepEqual(kinds(first), ['http:blocked', 'browser:ok']);
 
-    // Next request: one plain try, then straight to the remembered browser rung.
+    // Next request: still one plain try first, in case clearance cookies now work.
     const second = await unlocker.unlock({ username: 'memory', url, country: null, session: null });
     assert.deepEqual(kinds(second), ['http:blocked', 'browser:ok']);
 
@@ -770,9 +776,11 @@ test('a site remembered on a browser rung still gets one quick plain try first',
     blockHttp = false;
     const third = await unlocker.unlock({ username: 'memory', url, country: null, session: null });
     assert.deepEqual(kinds(third), ['http:ok']);
+
+    // Blocked again: the cheap try always comes first, then the browser.
     blockHttp = true;
     const fourth = await unlocker.unlock({ username: 'memory', url, country: null, session: null });
-    assert.deepEqual(kinds(fourth), ['http:blocked', 'http:blocked', 'http:blocked', 'browser:ok']);
+    assert.deepEqual(kinds(fourth), ['http:blocked', 'browser:ok']);
   });
 });
 
