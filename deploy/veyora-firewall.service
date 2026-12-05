@@ -1,0 +1,15 @@
+[Unit]
+Description=Veyora public-interface firewall rules
+# Docker creates the DOCKER-USER chain, so wait for it; otherwise that rule is skipped.
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/proxora/deploy/veyora-firewall.sh on
+ExecStop=/opt/proxora/deploy/veyora-firewall.sh off
+
+[Install]
+WantedBy=multi-user.target

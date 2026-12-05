@@ -15,3 +15,4 @@ camotest_*.mjs
 # Not part of Veyora
 eng.traineddata
 .claude/
+__pycache__/
