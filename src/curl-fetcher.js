@@ -1,11 +1,11 @@
-// Fetch through curl_cffi (Python) with Chrome TLS impersonation.
+// Fetch through curl_cffi (Python) with browser TLS impersonation.
 // Falls back gracefully: if Python or curl_cffi is missing, curlAvailable()
 // returns false and the unlocker uses the plain Node fetcher instead.
 
 import { spawn } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromeHeaders, FetchError } from "./fetcher.js";
+import { chromeHeaders, firefoxHeaders, FetchError } from "./fetcher.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const SCRIPT = join(__dirname, "curl-fetch.py");
@@ -78,6 +78,51 @@ function parseAuth(header) {
   const decoded = Buffer.from(m[1], "base64").toString();
   const i = decoded.indexOf(":");
   return i > 0 ? { username: decoded.slice(0, i), password: decoded.slice(i + 1) } : null;
+}
+
+const FIREFOX_H2 = "1:65536;2:0;4:131072;5:16384|12517377|0|m,p,a,s";
+
+export async function fetchWithDdCurl({ url, proxy, timeoutMs, maxBytes, cookie = "", referer = "" }) {
+  const target = url instanceof URL ? url : new URL(url);
+  const headers = firefoxHeaders({ cookie, referer });
+
+  const auth = parseAuth(proxy.authorization);
+  if (!auth) throw new FetchError("PROXY", "Cannot parse proxy credentials for curl");
+  const scheme = proxy.tls ? "https" : "http";
+  const proxyUrl = `${scheme}://${encodeURIComponent(auth.username)}:${encodeURIComponent(auth.password)}@${proxy.host}:${proxy.port}`;
+
+  const input = JSON.stringify({
+    url: target.href,
+    proxyUrl,
+    timeoutMs,
+    maxBytes,
+    headers,
+    impersonate: "firefox133",
+    akamai: FIREFOX_H2,
+  });
+
+  const result = await runPython(input, timeoutMs + 5000);
+
+  if (result.error) {
+    throw new FetchError(result.code || "NETWORK", result.error);
+  }
+
+  const body = Buffer.from(result.bodyBase64, "base64");
+  const wireBytes = result.wireBytes ?? body.length;
+
+  const respHeaders = {};
+  for (const [key, val] of Object.entries(result.headers)) {
+    respHeaders[key.toLowerCase()] = Array.isArray(val) ? val : val;
+  }
+
+  return {
+    status: result.status,
+    headers: respHeaders,
+    body,
+    wireBytes,
+    protocol: result.protocol || "h2",
+    url: result.finalUrl ? new URL(result.finalUrl) : target,
+  };
 }
 
 function runPython(input, timeoutMs) {

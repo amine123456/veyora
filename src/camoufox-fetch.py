@@ -232,12 +232,18 @@ def main():
                     f"{c['name']}={c['value']}" for c in cookies_out
                 )
 
+            try:
+                user_agent = page.evaluate("() => navigator.userAgent")
+            except Exception:
+                user_agent = None
+
             _output({
                 "status": status,
                 "headers": headers,
                 "body": base64.b64encode(body).decode(),
                 "wireBytes": len(body),
                 "finalUrl": final_url,
+                "userAgent": user_agent,
             })
 
     except Exception as e:

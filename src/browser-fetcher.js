@@ -485,6 +485,7 @@ export async function fetchWithCamoufox({ url, proxy, timeoutMs, maxBytes, cooki
               wireBytes: result.wireBytes || body.length,
               protocol: "camoufox",
               url: new URL(result.finalUrl),
+              userAgent: result.userAgent || null,
             }));
           }
           killGroup("SIGTERM");

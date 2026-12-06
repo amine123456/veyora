@@ -62,6 +62,23 @@ export function chromeHeaders({ cookie = "", referer = "" } = {}) {
   return headers;
 }
 
+export function firefoxHeaders({ cookie = "", referer = "" } = {}) {
+  const headers = [
+    ["User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0"],
+    ["Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"],
+    ["Accept-Language", "en-US,en;q=0.5"],
+    ["Accept-Encoding", "gzip, deflate, br"],
+    ["Sec-Fetch-Dest", "document"],
+    ["Sec-Fetch-Mode", "navigate"],
+    ["Sec-Fetch-Site", referer ? "same-origin" : "none"],
+    ["Sec-Fetch-User", "?1"],
+    ["Upgrade-Insecure-Requests", "1"],
+  ];
+  if (referer) headers.push(["Referer", referer]);
+  if (cookie) headers.push(["Cookie", cookie]);
+  return headers;
+}
+
 function decoderFor(encoding) {
   switch (String(encoding ?? "").trim().toLowerCase()) {
     case "":

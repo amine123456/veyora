@@ -7,7 +7,7 @@ import { migrate } from './db.js';
 import { drain, releaseOrphanedHolds } from './store.js';
 import { browserAvailable, fetchWithBrowser, fetchWithCamoufox, reapStaleBrowsers } from './browser-fetcher.js';
 import { camoufoxAvailable } from './camoufox-launcher.js';
-import { curlAvailable, fetchWithCurl } from './curl-fetcher.js';
+import { curlAvailable, fetchWithCurl, fetchWithDdCurl } from './curl-fetcher.js';
 import { fetchThroughProxy } from './fetcher.js';
 import { flareSolverrAvailable, fetchWithFlareSolverr } from './flaresolverr-fetcher.js';
 import { createUnlocker } from './unlocker.js';
@@ -62,6 +62,7 @@ async function main() {
     ? createUnlocker({
         gateway, pricing, config: unlockerSettings,
         fetchImpl: hasCurl ? fetchWithCurl : undefined,
+        ddCurlFetchImpl: hasCurl ? fetchWithDdCurl : null,
         browserFetchImpl: hasBrowser ? fetchWithBrowser : null,
         camoufoxFetchImpl: hasCamoufox ? fetchWithCamoufox : null,
         flareSolverrFetchImpl: hasFlaresolverr ? fetchWithFlareSolverr : null,
@@ -98,7 +99,7 @@ async function main() {
   console.log(`Payment API listening on http://${payments.host}:${payments.port}`);
   console.log(adminServer ? `Admin API listening on http://127.0.0.1:${admin.port}` : 'Admin API disabled: set ADMIN_TOKEN to top up accounts while running');
   console.log(unlocker ? 'Web Unlocker enabled at POST /v1/unlock' : 'Web Unlocker disabled (UNLOCKER_ENABLED=false)');
-  if (unlocker && hasCurl) console.log('curl_cffi fetcher enabled: Chrome TLS impersonation for anti-bot bypass');
+  if (unlocker && hasCurl) console.log('curl_cffi fetcher enabled: Chrome + Firefox TLS impersonation for anti-bot bypass');
   else if (unlocker) console.log('curl_cffi not available: using Node TLS (install curl_cffi for better anti-bot bypass)');
   if (unlocker && hasBrowser) console.log('Browser fetcher enabled: blocked sites will escalate to Chromium');
   else if (unlocker) console.log('Browser fetcher not available: install patchright or playwright for browser escalation');

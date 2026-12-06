@@ -1027,3 +1027,108 @@ test('a request stops climbing the ladder once it has spent its cost ceiling', a
     assert.equal(blocked.json.attempts.length, 4);
   });
 });
+
+test('DD curl fast path: cached DataDome cookies bypass the browser', async () => {
+  const DD_BLOCK = '<html><head></head><body>Please enable JS and disable any ad blocker</body></html>';
+  let ddCurlCalls = 0;
+  let camoufoxCalls = 0;
+  let httpCalls = 0;
+  const target = await tlsTarget((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end(PAGE);
+  });
+  const upstream = await fakeUpstream({ 'shop.example:443': target.port });
+  const gateway = {
+    upstreamHost: '127.0.0.1', upstreamPort: upstream.port, upstreamUsername: 'res-user', upstreamPassword: 'r',
+    upstreamTls: false, upstreamSessionTtlSeconds: 600, dnsTimeoutMs: 1_000,
+    upstreamMobile: null,
+  };
+
+  // A fake HTTP fetcher that always returns a DD block page.
+  const fakeFetch = async ({ url, proxy, timeoutMs, maxBytes, cookie }) => {
+    httpCalls += 1;
+    const body = Buffer.from(DD_BLOCK);
+    return {
+      status: 403,
+      headers: { 'content-type': 'text/html' },
+      body,
+      wireBytes: body.length,
+      protocol: 'h2',
+      url: typeof url === 'string' ? new URL(url) : url,
+    };
+  };
+
+  // A fake DD curl fetcher: if it has a cookie containing "datadome=", return success.
+  const fakeDdCurl = async ({ url, proxy, timeoutMs, maxBytes, cookie }) => {
+    ddCurlCalls += 1;
+    if (cookie && cookie.includes('datadome=')) {
+      const body = Buffer.from(PAGE);
+      return { status: 200, headers: { 'content-type': 'text/html' }, body, wireBytes: body.length, protocol: 'h2', url: typeof url === 'string' ? new URL(url) : url };
+    }
+    const body = Buffer.from(DD_BLOCK);
+    return { status: 403, headers: { 'content-type': 'text/html' }, body, wireBytes: body.length, protocol: 'h2', url: typeof url === 'string' ? new URL(url) : url };
+  };
+
+  // A fake Camoufox that solves DD and returns DD cookies + the page.
+  const fakeCamoufox = async ({ url }) => {
+    camoufoxCalls += 1;
+    const body = Buffer.from(PAGE);
+    return {
+      status: 200,
+      headers: { 'content-type': 'text/html', 'set-cookie': 'datadome=abc123; Domain=.shop.example; Path=/' },
+      body, wireBytes: body.length, protocol: 'camoufox',
+      url: typeof url === 'string' ? new URL(url) : url,
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0',
+    };
+  };
+
+  const unlocker = createUnlocker({
+    gateway, pricing,
+    config: settings({ maxAttempts: 10, httpAttempts: 1 }),
+    lookup: publicLookup,
+    fetchImpl: fakeFetch,
+    ddCurlFetchImpl: fakeDdCurl,
+    camoufoxFetchImpl: fakeCamoufox,
+    tlsOptions: { ca: targetCert },
+    log: { info() {}, warn() {}, error() {} },
+  });
+
+  const server = http.createServer((req, res) => unlocker.handle(req, res, req.socket.remoteAddress));
+  const port = await listen(server);
+  const call = (body, opts = {}) => new Promise((resolve, reject) => {
+    const payload = JSON.stringify(body);
+    const request = http.request({
+      host: '127.0.0.1', port, method: 'POST', path: '/v1/unlock',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${opts.key}` },
+    }, (response) => {
+      const chunks = [];
+      response.on('data', (chunk) => chunks.push(chunk));
+      response.on('end', () => resolve({ status: response.statusCode, json: JSON.parse(Buffer.concat(chunks)) }));
+    });
+    request.on('error', reject);
+    request.end(payload);
+  });
+
+  try {
+    const { key } = await customer();
+
+    // First request: HTTP fails → Camoufox succeeds → DD cookies cached.
+    const r1 = await call({ url: 'https://shop.example/' }, { key });
+    assert.equal(r1.json.status, 200, 'first request should succeed via camoufox');
+    assert.equal(camoufoxCalls, 1, 'camoufox called once on first request');
+
+    // Second request: DD curl should replay cached cookies and succeed without Camoufox.
+    const prevCamoufox = camoufoxCalls;
+    const r2 = await call({ url: 'https://shop.example/' }, { key });
+    assert.equal(r2.json.status, 200, 'second request should succeed via dd-curl');
+    assert.equal(camoufoxCalls, prevCamoufox, 'camoufox should NOT be called on second request');
+    assert.ok(ddCurlCalls >= 1, 'dd-curl should have been called');
+    const ddAttempt = r2.json.attempts?.find((a) => a.ddCurl);
+    assert.ok(ddAttempt, 'second request should include a dd-curl attempt');
+    assert.equal(ddAttempt.result, 'ok');
+  } finally {
+    await close(server);
+    await upstream.close();
+    await target.close();
+  }
+});

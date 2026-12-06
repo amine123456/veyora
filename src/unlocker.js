@@ -359,6 +359,7 @@ export function createUnlocker({
   config,
   lookup = dns.lookup,
   fetchImpl = fetchThroughProxy,
+  ddCurlFetchImpl = null,
   browserFetchImpl = null,
   camoufoxFetchImpl = null,
   flareSolverrFetchImpl = null,
@@ -380,6 +381,8 @@ export function createUnlocker({
   const sessions = expiringMap(MAX_TRACKED);
   const siteMemory = expiringMap(MAX_TRACKED);
   const abckLogged = expiringMap(MAX_TRACKED); // sites whose _abck issue was logged recently
+  const ddCurlSessions = expiringMap(MAX_TRACKED);
+  const DD_CURL_TTL_MS = 5 * 60_000;
   const sessionTtlMs = (gateway.upstreamSessionTtlSeconds ?? 600) * 1000;
   const activeByAccount = new Map();
   let active = 0;
@@ -545,6 +548,44 @@ export function createUnlocker({
     } finally {
       browserActive -= 1;
     }
+  }
+
+  // DataDome curl replay: when Camoufox succeeds on a DD site, its cookies are
+  // cached. Subsequent requests replay them via curl_cffi with Firefox 133 TLS +
+  // H2 fingerprint — the same approach that broke through DD on LaCentrale and G2.
+  // One 30s browser warm → hundreds of fast HTTP fetches (1-2s each).
+  async function ddCurlFetchOnExit(exit, username, country, startUrl, deadline, cachedSession) {
+    if (!ddCurlFetchImpl) {
+      const error = new Error("DD curl not available");
+      error.code = "NETWORK";
+      error.wireBytes = 0;
+      throw error;
+    }
+    const remaining = Math.min(config.attemptTimeoutMs, deadline - Date.now());
+    if (remaining < 1000) {
+      const error = new Error("Out of time for dd-curl attempt");
+      error.code = "TIMEOUT";
+      error.wireBytes = 0;
+      throw error;
+    }
+    const endpoint = upstreamEndpoint(gateway, exit.pool);
+    const cookie = cachedSession.cookieStr || exit.jar.header(startUrl.hostname);
+    const result = await ddCurlFetchImpl({
+      url: startUrl,
+      proxy: {
+        host: endpoint.host,
+        port: endpoint.port,
+        tls: gateway.upstreamTls,
+        authorization: upstreamAuthorization(gateway, { username, country, session: exit.sid, pool: exit.pool }),
+      },
+      timeoutMs: remaining,
+      maxBytes: config.maxResponseBytes,
+      cookie,
+      referer: "",
+    });
+    exit.jar.store(startUrl.hostname, result.headers["set-cookie"]);
+    const wireBytes = result.wireBytes ?? 0;
+    return { ...result, url: result.url ?? startUrl, wireBytes };
   }
 
   // Solver-backed fetch: HTTP fetch → detect CAPTCHA → if t=bv (IP banned) retry
@@ -931,6 +972,34 @@ export function createUnlocker({
       }
     }
 
+    // DD curl fast path: replay cached DataDome cookies via Firefox TLS/H2 before
+    // launching an expensive Camoufox browser. One warm → many fast fetches.
+    const ddCached = ddCurlFetchImpl && waf === "datadome" ? ddCurlSessions.get(site) : null;
+    if (ddCached) {
+      const ddExit = newExit(ddCached.pool ?? "residential");
+      ddExit.jar.store(url.hostname, [ddCached.cookieStr]);
+      log.info?.(`DD-curl: trying cached DD cookies for ${site}`);
+      try {
+        const result = await ddCurlFetchOnExit(ddExit, username, country, url, deadline, ddCached);
+        wireByPool[ddExit.pool] += result.wireBytes;
+        const outcome = classify(result, config.minBodyBytes);
+        attempts.push({ pool: ddExit.pool, ddCurl: true, outcome, status: result.status, ms: Date.now() - started });
+        if (outcome === "ok" || outcome === "final") {
+          log.info?.(`DD-curl: cached cookies worked for ${site} (status=${result.status})`);
+          exit = ddExit;
+          sessions.set(exitKey, exit, sessionTtlMs);
+          const billable = outcome === "ok";
+          const costMicros = (wireByPool[ddExit.pool] * (costPerGb[ddExit.pool] ?? 0)) / GIB;
+          return { billable, outcome, result, attempts, pool: exit.pool, wireBytes: wireByPool[ddExit.pool], costMicros, ms: Date.now() - started, site, solverUsed: false };
+        }
+        log.info?.(`DD-curl: cookies expired or blocked for ${site} (${outcome}), falling through to ladder`);
+        ddCurlSessions.delete(site);
+      } catch (err) {
+        log.info?.(`DD-curl: attempt failed for ${site}: ${err.message}, falling through`);
+        ddCurlSessions.delete(site);
+      }
+    }
+
     // A caller that hung up gets no further attempts: nobody is left to receive the page.
     if (waf) log.info?.(`Unlocker: ${site} waf=${waf} jumpTo=${jumpTo} firstCamoufox=${firstCamoufoxStep} maxAttempts=${config.maxAttempts} pools=${pools.length}`);
     for (let attempt = 0; attempt < config.maxAttempts && Date.now() < deadline - 250 && !aborted(); attempt += 1) {
@@ -1005,7 +1074,17 @@ export function createUnlocker({
           best = result;
           bestOutcome = outcome;
         }
-        if (outcome === "ok" || outcome === "final") break;
+        if (outcome === "ok" || outcome === "final") {
+          // Cache DD cookies from Camoufox success for fast curl replay on subsequent requests.
+          if (ddCurlFetchImpl && isCamoufoxRung(rung) && siteWaf.get(site) === "datadome") {
+            const cookieStr = exit.jar.header(url.hostname);
+            if (cookieStr) {
+              ddCurlSessions.set(site, { cookieStr, pool: exit.pool, ua: result.userAgent || null }, DD_CURL_TTL_MS);
+              log.info?.(`DD-curl: cached cookies for ${site} (${cookieStr.length} chars, ttl ${DD_CURL_TTL_MS / 1000}s)`);
+            }
+          }
+          break;
+        }
         // WAF fast-track: once we know the WAF type, skip intermediate rungs.
         // Cloudflare: HTTP → Patchright browser → FlareSolverr → solver
         // Other WAFs: HTTP/browser → Camoufox → FlareSolverr → solver
@@ -1462,7 +1541,7 @@ export function createUnlocker({
         requestId,
         billedMicros: totalBilledMicros,
         ...(solverSurcharge ? { solverSurchargeMicros: solverSurcharge } : {}),
-        attempts: outcome.attempts.map(({ pool, browser, camoufox, flaresolverr, referer, solver, outcome: result, status, error }) => ({ pool, ...(browser ? { browser: true } : {}), ...(camoufox ? { camoufox: true } : {}), ...(flaresolverr ? { flaresolverr: true } : {}), ...(referer ? { referer: true } : {}), ...(solver ? { solver: true } : {}), result, status, error })),
+        attempts: outcome.attempts.map(({ pool, browser, camoufox, flaresolverr, referer, solver, ddCurl, outcome: result, status, error }) => ({ pool, ...(browser ? { browser: true } : {}), ...(camoufox ? { camoufox: true } : {}), ...(flaresolverr ? { flaresolverr: true } : {}), ...(referer ? { referer: true } : {}), ...(solver ? { solver: true } : {}), ...(ddCurl ? { ddCurl: true } : {}), result, status, error })),
         ...(testMode ? { sandbox: {
           mode: "live",
           wouldBillMicros: outcome.billable ? priceMicros + surchargeDue : 0,

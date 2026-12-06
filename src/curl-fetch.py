@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Fetch a URL through an upstream CONNECT proxy using curl_cffi's Chrome
+"""Fetch a URL through an upstream CONNECT proxy using curl_cffi browser
 TLS impersonation.  Communicates with the Node caller via JSON on
 stdin/stdout so no npm dependency is needed.
 
 Input  (JSON on stdin):
-  url, proxyUrl, timeoutMs, maxBytes, headers (list of [name,value] pairs)
+  url, proxyUrl, timeoutMs, maxBytes, headers (list of [name,value] pairs),
+  impersonate (optional, default "chrome"), akamai (optional H2 fingerprint)
 
 Output (JSON on stdout):
   status, headers (object), bodyBase64, wireBytes, protocol
@@ -25,6 +26,8 @@ def main():
     timeout_s = max(1, req.get("timeoutMs", 15000) / 1000)
     max_bytes = req.get("maxBytes", 5 * 1024 * 1024)
     header_pairs = req.get("headers", [])
+    impersonate = req.get("impersonate", "chrome")
+    akamai_h2 = req.get("akamai", None)
 
     headers = {}
     for name, value in header_pairs:
@@ -35,16 +38,18 @@ def main():
 
         proxies = {"http": proxy_url, "https": proxy_url} if proxy_url else None
 
-        r = cffi_requests.get(
-            url,
+        kwargs = dict(
             headers=headers,
             proxies=proxies,
-            # A dead proxy exit should cost seconds, not the whole attempt budget.
             timeout=(min(10, timeout_s), timeout_s),
-            impersonate="chrome",
+            impersonate=impersonate,
             max_recv_speed=max_bytes * 2,
             allow_redirects=False,
         )
+        if akamai_h2:
+            kwargs["akamai"] = akamai_h2
+
+        r = cffi_requests.get(url, **kwargs)
 
         body = r.content
         if len(body) > max_bytes:
