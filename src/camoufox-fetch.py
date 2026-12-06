@@ -116,8 +116,8 @@ def main():
                     page.goto(site_root, wait_until="load",
                               timeout=min(30000, timeout_ms // 2), referer=nav_referer)
                     sys.stderr.write(f"[camoufox] warmup goto root done {time.time()-t0:.1f}s\n")
-                    # Wait for DD challenge to solve
-                    warmup_end = time.time() + 20
+                    # Wait for DD challenge to solve (DD JS can take 40-60s on hard sites like G2)
+                    warmup_end = time.time() + min(50, max(10, (timeout_ms / 1000) - 20))
                     while time.time() < warmup_end:
                         page.wait_for_timeout(2000)
                         content = page.content()
@@ -136,7 +136,7 @@ def main():
             _simulate_human(page)
 
             # Settle loop: wait for challenges / DataDome / Akamai / Turnstile
-            settle_end = time.time() + min(30, timeout_s - 5)
+            settle_end = time.time() + min(60, timeout_s - 5)
             akamai_reloaded = False
             turnstile_clicked = False
             dd_block_seen = 0
@@ -154,10 +154,7 @@ def main():
                 sys.stderr.write(f"[camoufox] dd={dd} dd_seen={dd_block_seen} t={time.time()-t0:.1f}s\n")
                 if dd == "block":
                     dd_block_seen += 1
-                    # Give the browser time to solve the DD JS challenge. The reference
-                    # lacentrale scraper takes ~30s. Bail only after 10 consecutive checks
-                    # (20s) with no progress.
-                    if dd_block_seen >= 10:
+                    if dd_block_seen >= 25:
                         sys.stderr.write(f"[camoufox] DD bail after {dd_block_seen} checks {time.time()-t0:.1f}s\n")
                         break
                     continue
