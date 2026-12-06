@@ -30,7 +30,6 @@ def main():
     addons = conf.get("addons", [])
 
     from camoufox.sync_api import Camoufox
-    from camoufox.virtdisplay import VirtualDisplay
 
     locales = {
         "fr": ("fr-FR", "Europe/Paris"),
@@ -49,17 +48,13 @@ def main():
         "jp": "google.co.jp",
     }
 
-    vd = VirtualDisplay()
-    display = vd.get()
-
     from camoufox.addons import DefaultAddons
 
     kwargs = dict(
         humanize=True,
         geoip=True,
         i_know_what_im_doing=True,
-        headless=False,
-        virtual_display=display,
+        headless=True,
     )
     if proxy_conf:
         kwargs["proxy"] = proxy_conf
@@ -247,10 +242,7 @@ def main():
         code = "TIMEOUT" if "timeout" in str(e).lower() else "NETWORK"
         _output({"error": code, "message": str(e)[:500]})
     finally:
-        try:
-            vd.kill()
-        except Exception:
-            pass
+        pass
 
 
 def _simulate_human(page):

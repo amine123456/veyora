@@ -510,7 +510,8 @@ export function createUnlocker({
       error.wireBytes = 0;
       throw error;
     }
-    const remaining = Math.min(config.browserTimeoutMs ?? 45_000, deadline - Date.now());
+    const cap = useCamoufox ? 90_000 : (config.browserTimeoutMs ?? 45_000);
+    const remaining = Math.min(cap, deadline - Date.now());
     if (remaining < 2000) {
       const error = new Error("Out of time for browser attempt");
       error.code = "TIMEOUT";
