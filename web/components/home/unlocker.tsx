@@ -28,24 +28,17 @@ const FEATURES = [
 export function HomeUnlocker() {
   return (
     <section className="unlocker-sec vy-type-text" id="unlocker" aria-labelledby="unlocker-title">
-      <img className="unl-bg" src="/design/05-backgrounds/sections/unlocker-section-bg-1440x907.svg" alt="" aria-hidden="true" />
       <div className="vy-wrap">
         <div className="vy-specbar">
           <span>
             <i />
-            Unlocker / 05
+            Unlocker
           </span>
           <span>Single request · Residential &amp; mobile retries · $0.20 / 1,000 req</span>
         </div>
 
         <div className="unl-grid">
           <div className="unl-left">
-            <span className="vy-label-chip">
-              <span className="vy-label-chip__sq">
-                <i />
-              </span>
-              <span className="vy-label-chip__txt">Web Unlocker API</span>
-            </span>
 
             <h2 id="unlocker-title">
               Send a URL.

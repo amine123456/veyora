@@ -18,7 +18,7 @@ export function TunisiaCallout() {
               <span className="vy-label-chip__sq">
                 <i />
               </span>
-              <span className="vy-label-chip__txt">New · Tunisian market data</span>
+              <span className="vy-label-chip__txt">Coming soon · Tunisian market data</span>
             </span>
             <h2 id="tn-callout-title">The data layer the Tunisian market was missing.</h2>
             <p>

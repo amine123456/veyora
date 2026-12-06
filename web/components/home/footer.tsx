@@ -1,5 +1,12 @@
 // Site footer (reference 08-footer-b.html), shared by every marketing, docs and legal page.
-// Section links point at the home page so they work from any route.
+// Section links point at the home page so they work from any route. The giant lockup is the
+// rendered glass mark locking shut (components/footer-gate.tsx); public/motion.js is loaded
+// here for the homepage pipeline and ticker.
+import { FooterGate } from '@/components/footer-gate';
+import { LegacyScripts } from '@/components/legacy-scripts';
+
+const MOTION_SCRIPT = ['/motion.js'];
+
 export function SiteFooter() {
   return (
     <footer className="footer" id="footer">
@@ -45,8 +52,8 @@ export function SiteFooter() {
         </nav>
       </div>
 
-      <div className="footer-giant" aria-hidden="true">
-        <div className="m" />
+      <div className="footer-giant">
+        <FooterGate />
       </div>
 
       <div className="footer-bar mono">
@@ -55,6 +62,7 @@ export function SiteFooter() {
           Need help? <b>Send a support request ↗</b>
         </a>
       </div>
+      <LegacyScripts sources={MOTION_SCRIPT} />
     </footer>
   );
 }

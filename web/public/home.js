@@ -63,6 +63,20 @@ if (root) {
 
   function render(d) {
     total.textContent = nf.format(d.total_records);
+    // keep the hero's live feeds board on the same, fresher count
+    document.querySelectorAll(`[data-feed-count="${d.feed_id}"]`).forEach(el => {
+      const delta = d.total_records - Number(el.dataset.count);
+      el.dataset.count = d.total_records; el.textContent = nf.format(d.total_records);
+      if (!delta || el.dataset.synced) return;
+      el.dataset.synced = '1';
+      // move every catalogue total on the page by the same amount, so the rows still add up
+      document.querySelectorAll('[data-total-records]').forEach(t => {
+        const was = Number(t.dataset.totalRecords), now = was + delta;
+        t.dataset.totalRecords = now;
+        for (const n of t.childNodes) if (n.nodeType === 3) n.nodeValue = n.nodeValue.replace(nf.format(was), nf.format(now));
+      });
+      document.querySelectorAll('[data-pl-count]').forEach(t => { t.dataset.plCount = Number(t.dataset.plCount) + delta; t.textContent = nf.format(Number(t.dataset.plCount)); });
+    });
     fieldCount.textContent = String(d.field_count);
     size.textContent = sizeText(d.file_size_mb);
     const cols = d.fields.filter(f => !SKIP.test(f)).slice(0, 6);

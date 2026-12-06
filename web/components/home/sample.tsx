@@ -15,22 +15,15 @@ export function HomeSample() {
   return (
     <section className="samples-sec vy-type-display" id="sample" aria-labelledby="sample-title">
       <div className="samples-top">
-        <img className="samples-top-bg" src="/design/05-backgrounds/sections/home-samples-top-bg-1440x331.svg" alt="" aria-hidden="true" />
         <div className="vy-wrap">
           <div className="vy-specbar">
             <span>
               <i />
-              Samples / 02
+              Samples
             </span>
             <span>Live feed preview · JSON</span>
           </div>
           <header className="sec-head">
-            <span className="vy-label-chip">
-              <span className="vy-label-chip__sq">
-                <i />
-              </span>
-              <span className="vy-label-chip__txt">Free data samples</span>
-            </span>
             <h2 id="sample-title">See the data before you pay.</h2>
             <p className="sub">
               These car listing and web traffic records come straight from our live data feeds. Pick a source to preview its
@@ -41,12 +34,6 @@ export function HomeSample() {
       </div>
 
       <div className="samples-stage">
-        <img
-          className="samples-stage-bg"
-          src="/design/05-backgrounds/sections/home-samples-lilac-stage-1440x643.svg"
-          alt=""
-          aria-hidden="true"
-        />
         <div className="explorer" data-reveal="" data-sample-root="">
           <div className="tabs-bar">
             <div className="tabs" role="tablist" aria-label="Choose a data source">

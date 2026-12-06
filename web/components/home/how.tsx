@@ -83,23 +83,16 @@ function MiniPanel({ title, badge, children, sub }: { title: string; badge: stri
 export function HomeHow() {
   return (
     <section className="how-sec vy-type-text" id="how" aria-labelledby="how-title">
-      <img className="how-sec-bg" src="/design/05-backgrounds/sections/how-veyora-works-bg-1440x807.svg" alt="" aria-hidden="true" />
       <div className="vy-wrap">
         <div className="vy-specbar vy-specbar--plain">
           <span>
             <i />
-            Workflow / 04
+            Workflow
           </span>
           <span>3 steps · Data Feeds · Web Unlocker · Proxies</span>
         </div>
 
         <header className="how-head">
-          <span className="vy-label-chip">
-            <span className="vy-label-chip__sq">
-              <i />
-            </span>
-            <span className="vy-label-chip__txt">How Veyora works</span>
-          </span>
           <h2 id="how-title">
             From sign-up <span className="vy-hl-inline">to data in hand.</span>
           </h2>

@@ -135,6 +135,7 @@ const publicFiles = new Map([
   ['/reset-password', { file: 'reset-password.html', type: html }],
   ['/reset-password.js', { file: 'reset-password.js', type: 'text/javascript; charset=utf-8' }],
   ['/nav.js', { file: 'nav.js', type: 'text/javascript; charset=utf-8' }],
+  ['/motion.js', { file: 'motion.js', type: 'text/javascript; charset=utf-8' }],
   ['/docs.css', { file: 'docs.css', type: 'text/css; charset=utf-8' }],
   ['/tokens.css', { file: 'tokens.css', type: 'text/css; charset=utf-8' }],
   ['/primitives.css', { file: 'primitives.css', type: 'text/css; charset=utf-8' }],
@@ -240,9 +241,10 @@ async function datasetPage(response, site, feedId, headOnly) {
   }
 }
 
-// Design-system files from the site export: artwork under /design/ and self-hosted fonts
+// Design-system files from the site export: artwork under /design/, rendered animation
+// frames under /media/ and self-hosted fonts
 // under /fonts/. Only these types, plain path segments, and nothing outside the folder.
-const SITE_FOLDERS = ['/design/', '/fonts/'];
+const SITE_FOLDERS = ['/design/', '/media/', '/fonts/'];
 const SITE_FOLDER_TYPES = new Map([
   ['.svg', 'image/svg+xml'],
   ['.png', 'image/png'],

@@ -1,12 +1,7 @@
-// Pricing (CLAUDE-PROMPT.md §4.7 — no approved screen; uses the tier-card system from
-// §4.2/09) and the first of two FAQ blocks (§4.8). The monthly/yearly toggle keeps its
-// exact behaviour (public/app.js: #billing, .seg__thumb, data-period/data-monthly/
-// data-yearly/data-gb/data-total/data-tag, [data-price]/[data-desc]/[data-rate]) — only
-// markup/classes are restyled. Section ids: this is the FIRST of the two `#faq` sections
-// per §4.8 ("the two blocks share the section number"); `components/home/faq.tsx` is the
-// second and — to avoid two elements sharing one HTML id — no longer repeats `id="faq"`.
-// Same square-bullet marker as the tier cards (§4.2's .tcard-li .sq) — kept consistent
-// since §4.7 has no approved screen of its own to follow instead.
+// Pricing: the three tiers first (feeds, unlocker, proxies, prices as published), then the residential
+// proxy plans. The monthly/yearly toggle keeps its exact behaviour (public/app.js: #billing,
+// .seg__thumb, data-period/data-monthly/data-yearly/data-gb/data-total/data-tag, [data-price]/
+// [data-desc]/[data-rate]). The billing questions now live in the single FAQ (faq.tsx).
 const CHECK = <span className="sq" />;
 
 export function HomePricing() {
@@ -17,16 +12,48 @@ export function HomePricing() {
           <div className="vy-specbar">
             <span>
               <i />
-              Pricing / 06
+              Pricing
             </span>
             <span>Prepaid · No contract</span>
           </div>
           <header className="sec-head">
             <h2 id="pricing-title">
-              Pay for traffic,
+              Pay for the data,
               <br />
               <span className="vy-hl-block">not for promises.</span>
             </h2>
+            <p className="sub">Three ways to buy, all prepaid. Pick the one that matches how much you want us to do.</p>
+          </header>
+
+          <ul className="price-tiers">
+            <li>
+              <a href="/data-feeds">
+                <span className="mono">We do all of it</span>
+                <b>Data Feeds</b>
+                <em>From €100 / month per feed</em>
+                <span className="mono go">Browse feeds →</span>
+              </a>
+            </li>
+            <li>
+              <a href="/web-unlocker">
+                <span className="mono">We handle the blocks</span>
+                <b>Web Unlocker</b>
+                <em>$0.20 per 1,000 requests</em>
+                <span className="mono go">See the API →</span>
+              </a>
+            </li>
+            <li>
+              <a href="#proxy-plans">
+                <span className="mono">You run the scraper</span>
+                <b>Residential Proxies</b>
+                <em>$29 / month for 8 GB</em>
+                <span className="mono go">See the plans ↓</span>
+              </a>
+            </li>
+          </ul>
+
+          <header className="sec-head plans-head" id="proxy-plans">
+            <h3>Residential proxy plans</h3>
             <p className="sub">Simple per-GB plans on residential traffic. Upgrade, downgrade or cancel whenever you want.</p>
             <div className="seg" id="billing" role="group" aria-label="Billing period">
               <i className="seg__thumb" aria-hidden="true" />
@@ -236,80 +263,6 @@ export function HomePricing() {
               for details.
             </p>
           </aside>
-        </div>
-      </section>
-
-      <section className="faq-sec vy-type-text" aria-labelledby="faq-title">
-        <div className="vy-wrap">
-          <div className="vy-specbar">
-            <span>
-              <i />
-              FAQ / 07
-            </span>
-            <span>Pricing &amp; billing</span>
-          </div>
-          <header className="sec-head">
-            <h2 id="faq-title">Frequently asked questions</h2>
-          </header>
-          <div className="faq__list">
-            <details className="faq__item">
-              <summary>
-                How does billing work?
-                <span className="faq__toggle" aria-hidden="true" />
-              </summary>
-              <p>
-                Plans are monthly subscriptions that load your account with a traffic allowance (8 GB or 40 GB). You can
-                also buy one-off top-ups from $10 in the dashboard. Both methods credit the same prepaid balance. You only
-                pay for traffic you use — residential proxies per GB, Web Unlocker per request.
-              </p>
-            </details>
-            <details className="faq__item">
-              <summary>
-                Does my traffic expire?
-                <span className="faq__toggle" aria-hidden="true" />
-              </summary>
-              <p>No. Unused traffic rolls over indefinitely. Your balance stays until you use it, whether it came from a plan or a top-up.</p>
-            </details>
-            <details className="faq__item">
-              <summary>
-                What happens after I create an account?
-                <span className="faq__toggle" aria-hidden="true" />
-              </summary>
-              <p>
-                You get $1.00 free credit immediately — enough for 5,000 Web Unlocker requests. No card needed. Your API
-                credentials and proxy gateway details appear in the dashboard. Add a payment method when you are ready to
-                buy more traffic.
-              </p>
-            </details>
-            <details className="faq__item">
-              <summary>
-                Can I cancel or change plans anytime?
-                <span className="faq__toggle" aria-hidden="true" />
-              </summary>
-              <p>Yes. Upgrade, downgrade, or cancel from the dashboard. No contracts, no lock-in. Any remaining balance stays in your account.</p>
-            </details>
-            <details className="faq__item">
-              <summary>
-                What payment methods do you accept?
-                <span className="faq__toggle" aria-hidden="true" />
-              </summary>
-              <p>Visa, Mastercard, and American Express via Stripe, or USDT on BNB Smart Chain (BEP-20). All payments are prepaid.</p>
-            </details>
-            <details className="faq__item">
-              <summary>
-                How do I get support?
-                <span className="faq__toggle" aria-hidden="true" />
-              </summary>
-              <p>
-                Email support is included on every plan. Pro and Enterprise customers get priority response. Send a
-                request from the{' '}
-                <a className="vy-link" href="/support">
-                  support page
-                </a>{' '}
-                or email directly — we typically respond within a few hours during business days.
-              </p>
-            </details>
-          </div>
         </div>
       </section>
     </>

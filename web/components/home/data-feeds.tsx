@@ -2,6 +2,10 @@
 // the system established by screens 06/09). All live content and hrefs kept; presentation
 // only. Category cards restyled as a joined ink-bordered grid per §4.4; the delivery and
 // "why managed feeds" blocks (not described by a specific screen) use the same primitives.
+import { ACTIVE_FEEDS, shortCount } from '@/components/feeds/catalog-stats';
+
+const CARS = ACTIVE_FEEDS.filter((f) => f.vertical === 'cars');
+const CAR_RECORDS = CARS.reduce((s, f) => s + f.record_count, 0);
 export function HomeDataFeeds() {
   return (
     <section className="dfeed vy-type-display" id="data" aria-labelledby="dfeed-title">
@@ -9,18 +13,12 @@ export function HomeDataFeeds() {
         <div className="vy-specbar">
           <span>
             <i />
-            Feeds / 03
+            Feeds
           </span>
           <span>Daily snapshots</span>
         </div>
         <header className="sec-head">
-          <span className="vy-label-chip">
-            <span className="vy-label-chip__sq">
-              <i />
-            </span>
-            <span className="vy-label-chip__txt">Managed data feeds</span>
-          </span>
-          <h2 id="dfeed-title">Ready data, delivered daily.</h2>
+          <h2 id="dfeed-title">Pick the feeds you need.</h2>
           <p className="sub">
             Pick the sources you need, choose your delivery method, and receive clean, structured datasets every morning. We
             cover the hardest sites in automotive, real estate, jobs, and software — so your team stays focused on analysis,
@@ -39,8 +37,8 @@ export function HomeDataFeeds() {
                 <h4>Cars &amp; Automotive</h4>
                 <p>mobile.de, LaCentrale, car.gr, Milanuncios, Coches.net, Nettiauto, DoneDeal, GoCar, and more.</p>
                 <div className="vy-chip-row">
-                  <span className="vy-chip">12+ sources</span>
-                  <span className="vy-chip">1M+ listings</span>
+                  <span className="vy-chip">{CARS.length} live sources</span>
+                  <span className="vy-chip">{shortCount(CAR_RECORDS)} listings</span>
                   <span className="vy-chip">Daily</span>
                 </div>
               </div>
@@ -69,8 +67,8 @@ export function HomeDataFeeds() {
                 <h4>Jobs &amp; Recruitment</h4>
                 <p>Job postings from regional portals. Titles, salaries, companies, locations — structured for market intelligence.</p>
                 <div className="vy-chip-row">
-                  <span className="vy-chip">3+ portals</span>
-                  <span className="vy-chip">5,000+ jobs</span>
+                  <span className="vy-chip">3 portals</span>
+                  <span className="vy-chip">Coming soon</span>
                   <span className="vy-chip">Daily</span>
                 </div>
               </div>

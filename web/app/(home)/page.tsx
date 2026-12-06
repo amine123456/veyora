@@ -2,13 +2,14 @@ import type { Metadata } from 'next';
 import { LegacyScripts } from '@/components/legacy-scripts';
 import { HomeIcons } from '@/components/home/icons';
 import { HomeHeader } from '@/components/home/header';
-import { HomeTop } from '@/components/home/top';
+import { HeroArt } from '@/components/home/hero-art';
+import { SmoothScroll } from '@/components/smooth-scroll';
 import { HomeHow } from '@/components/home/how';
 import { HomeUnlocker } from '@/components/home/unlocker';
 import { HomeDataFeeds } from '@/components/home/data-feeds';
 import { HomePricing } from '@/components/home/pricing';
 import { HomeCta } from '@/components/home/cta';
-import { HomePaths } from '@/components/home/paths';
+import { HomePipeline } from '@/components/home/pipeline';
 import { HomeSample } from '@/components/home/sample';
 import { HomeFaq, HOME_FAQ } from '@/components/home/faq';
 import { TunisiaCallout } from '@/components/tunisia/callout';
@@ -74,12 +75,12 @@ export default function HomePage() {
       />
       <HomeIcons />
       <HomeHeader />
-      <main id="main">
-        <HomeTop />
-        <HomePaths />
+      <main id="main" className="home-main">
+        <HeroArt />
         <HomeSample />
         <HomeDataFeeds />
         <TunisiaCallout />
+        <HomePipeline />
         <HomeHow />
         <HomeUnlocker />
         <HomePricing />
@@ -87,6 +88,7 @@ export default function HomePage() {
         <HomeCta />
       </main>
       <LegacyScripts sources={HOME_SCRIPTS} />
+      <SmoothScroll />
     </>
   );
 }

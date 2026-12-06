@@ -5,11 +5,12 @@
 // the live literal "2026" (not computed) — §4.9 only asks to keep it computed if it
 // already is, and it is not.
 import { SiteFooter } from '@/components/home/footer';
+import { ACTIVE_COUNT, TOTAL_RECORDS, formatCount } from '@/components/feeds/catalog-stats';
 
 type CtaCopy = { label: string; title: string; primary: { href: string; label: string }; secondary: { href: string; label: string }; note: string };
 
 const DEFAULT_COPY: CtaCopy = {
-  label: '26 live sources · 2.4 million records daily',
+  label: `${ACTIVE_COUNT} live feeds · ${formatCount(TOTAL_RECORDS)} records`,
   title: 'Never think about getting your data again.',
   primary: { href: '/data-feeds', label: 'Browse data feeds' },
   secondary: { href: '/signup', label: 'Start free' },
@@ -21,9 +22,9 @@ export function HomeCta({ copy = DEFAULT_COPY }: { copy?: CtaCopy } = {}) {
   return (
     <>
       <section className="cta-band" id="cta" aria-labelledby="cta-title">
-        <img className="cta-band-bg" src="/design/05-backgrounds/sections/footer-cta-yellow-band-clouds-1440x340.svg" alt="" aria-hidden="true" />
+        <img className="cta-art" src="/media/art/footer-1100.webp" srcSet="/media/art/footer-1100.webp 1100w, /media/art/footer-2000.webp 2000w" sizes="100vw" alt="" loading="lazy" aria-hidden="true" />
         <div className="cta-band-in">
-          <span className="lab mono">
+          <span className="lab mono" data-total-records={TOTAL_RECORDS}>
             <i />
             {copy.label}
           </span>

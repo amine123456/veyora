@@ -18,7 +18,9 @@ img, svg { display: block; }
 .vy-mono, .mono  { font-family: var(--vy-font-mono); text-transform: uppercase; letter-spacing: var(--vy-ls-mono); }
 
 /* ---------- Layout ---------- */
-.vy-wrap { width: 100%; max-width: var(--vy-container); margin-inline: auto; position: relative; z-index: var(--vy-z-content); }
+/* The side margin is inside the box, so at 1440px and up the content is still 1328px wide; below
+   that it keeps a 56px gutter instead of touching the window edge. */
+.vy-wrap { width: 100%; max-width: calc(var(--vy-container) + 2 * var(--vy-side)); padding-inline: var(--vy-side); margin-inline: auto; position: relative; z-index: var(--vy-z-content); }
 .vy-section { position: relative; overflow: hidden; }
 .vy-section > .vy-bg { position: absolute; inset: 0; pointer-events: none; z-index: var(--vy-z-bg); }
 

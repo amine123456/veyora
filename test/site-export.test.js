@@ -13,6 +13,11 @@ const directory = await mkdtemp(path.join(os.tmpdir(), 'proxy-site-'));
 await mkdir(path.join(directory, '_next', 'static', 'chunks'), { recursive: true });
 await writeFile(path.join(directory, 'index.html'), '<!DOCTYPE html><title>Exported home</title>');
 await writeFile(path.join(directory, 'styles.css'), 'body{}');
+await writeFile(path.join(directory, 'motion.js'), '/* motion */');
+await mkdir(path.join(directory, 'design', '03-logo', 'glyphs'), { recursive: true });
+await writeFile(path.join(directory, 'design', '03-logo', 'glyphs', 'v.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+await mkdir(path.join(directory, 'media', 'hero'), { recursive: true });
+await writeFile(path.join(directory, 'media', 'hero', 'f_001.webp'), 'RIFF0000WEBP');
 await writeFile(path.join(directory, 'csp-hashes.json'), JSON.stringify({ 'index.html': [HASH] }));
 await writeFile(path.join(directory, '_next', 'static', 'chunks', 'abc123.js'), 'console.log(1)');
 await writeFile(path.join(directory, '_next', 'static', 'chunks', 'notes.txt'), 'not a servable type');
@@ -167,5 +172,20 @@ test('design artwork, self-hosted fonts and the new top-level files are served, 
     const page = await get(port, '/');
     assert.match(page.headers['content-security-policy'], /font-src 'self'/);
     assert.match(page.headers['content-security-policy'], /manifest-src 'self'/);
+  });
+});
+
+test('the motion script, logo masks and rendered animation frames are served', async () => {
+  await withServer({ ...baseConfig, siteDirectory: directory }, async (port) => {
+    const script = await get(port, '/motion.js');
+    assert.equal(script.status, 200);
+    assert.match(script.headers['content-type'], /text\/javascript/);
+    const glyph = await get(port, '/design/03-logo/glyphs/v.svg');
+    assert.equal(glyph.status, 200);
+    assert.match(glyph.headers['content-type'], /image\/svg\+xml/);
+    const frame = await get(port, '/media/hero/f_001.webp');
+    assert.equal(frame.status, 200);
+    assert.equal(frame.headers['content-type'], 'image/webp');
+    assert.equal((await get(port, '/media/../csp-hashes.json')).status, 404);
   });
 });

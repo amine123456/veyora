@@ -1,7 +1,5 @@
-// Second FAQ block (CLAUDE-PROMPT.md §4.8 — no approved screen; the accordion style from
-// §4.8, shared "FAQ / 07" section number per spec). No `id="faq"` here — `pricing.tsx`'s
-// FAQ section already holds that id, and two elements must not share one HTML id; `#faq`
-// still resolves exactly where it always did.
+// The homepage FAQ: data feed questions first, then pricing and billing. HOME_FAQ also feeds the
+// FAQPage JSON-LD in app/(home)/page.tsx, so the markup and the structured data always match.
 export const HOME_FAQ = [
   {
     q: 'Which product should I choose?',
@@ -23,18 +21,42 @@ export const HOME_FAQ = [
     q: 'Can you build a feed for a site you do not cover?',
     a: 'Yes. Tell us the site and the fields you need, and we set up a dedicated pipeline with the schedule and format you want. New sources are added every month.',
   },
+  {
+    q: 'How does billing work?',
+    a: "Plans are monthly subscriptions that load your account with a traffic allowance (8 GB or 40 GB). You can also buy one-off top-ups from $10 in the dashboard. Both methods credit the same prepaid balance. You only pay for traffic you use — residential proxies per GB, Web Unlocker per request.",
+  },
+  {
+    q: 'Does my traffic expire?',
+    a: "No. Unused traffic rolls over indefinitely. Your balance stays until you use it, whether it came from a plan or a top-up.",
+  },
+  {
+    q: 'What happens after I create an account?',
+    a: "You get $1.00 free credit immediately — enough for 5,000 Web Unlocker requests. No card needed. Your API credentials and proxy gateway details appear in the dashboard. Add a payment method when you are ready to buy more traffic.",
+  },
+  {
+    q: 'Can I cancel or change plans anytime?',
+    a: "Yes. Upgrade, downgrade, or cancel from the dashboard. No contracts, no lock-in. Any remaining balance stays in your account.",
+  },
+  {
+    q: 'What payment methods do you accept?',
+    a: "Visa, Mastercard, and American Express via Stripe, or USDT on BNB Smart Chain (BEP-20). All payments are prepaid.",
+  },
+  {
+    q: 'How do I get support?',
+    a: "Email support is included on every plan. Pro and Enterprise customers get priority response. Send a request from the support page or email directly — we typically respond within a few hours during business days.",
+  },
 ];
 
 export function HomeFaq() {
   return (
-    <section className="faq-sec vy-type-text" aria-labelledby="faq2-title">
+    <section className="faq-sec vy-type-text" id="faq" aria-labelledby="faq2-title">
       <div className="vy-wrap">
         <div className="vy-specbar">
           <span>
             <i />
-            FAQ / 07
+            FAQ
           </span>
-          <span>Data feeds, Web Unlocker &amp; proxy FAQ</span>
+          <span>Feeds, pricing &amp; billing</span>
         </div>
         <header className="sec-head">
           <h2 id="faq2-title">Questions, answered.</h2>

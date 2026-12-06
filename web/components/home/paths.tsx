@@ -111,22 +111,15 @@ const PILLUS = { feeds: PillusFeeds, unlocker: PillusUnlocker, proxies: PillusPr
 export function HomePaths() {
   return (
     <section className="tiers-sec vy-type-display" id="products" aria-labelledby="paths-title">
-      <img className="tiers-bg" src="/design/05-backgrounds/sections/home-tiers-bg-1440x1114.svg" alt="" aria-hidden="true" />
       <div className="vy-wrap">
         <div className="vy-specbar">
           <span>
             <i />
-            Products / 01
+            Products
           </span>
           <span>One account · Three tiers</span>
         </div>
         <header className="sec-head">
-          <span className="vy-label-chip">
-            <span className="vy-label-chip__sq">
-              <i />
-            </span>
-            <span className="vy-label-chip__txt">Data Feeds · Web Unlocker API · Proxies</span>
-          </span>
           <h2 id="paths-title">Choose how much of the work you want to do.</h2>
           <p className="sub">
             Buy the finished dataset, call one API, or run your own scrapers on our network. One account covers all three.
