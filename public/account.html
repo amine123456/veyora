@@ -73,7 +73,7 @@
     </nav>
 
     <div class="side__foot">
-      <a class="snav__a" href="/support"><svg class="ic" aria-hidden="true"><use href="#i-support"/></svg>Support</a>
+      <a class="snav__a" href="#tickets"><svg class="ic" aria-hidden="true"><use href="#i-support"/></svg>Tickets</a>
       <div class="me">
         <span class="me__av" data-field="initial" aria-hidden="true">V</span>
         <span class="me__txt"><small>Signed in as</small><span class="me__mail" data-field="email"></span></span>
@@ -284,6 +284,62 @@
         <p class="muted" style="font-size:14px">Loading…</p>
       </div>
       <p class="empty-state" data-no-payments hidden><svg class="ic" aria-hidden="true"><use href="#i-coins"/></svg>No payments yet.</p>
+    </section>
+
+    <!-- Tickets -->
+    <section class="card" id="tickets" aria-labelledby="tickets-title">
+      <header class="card__head">
+        <span class="chip-ic"><svg class="ic" aria-hidden="true"><use href="#i-support"/></svg></span>
+        <div>
+          <h2 id="tickets-title">Support tickets</h2>
+          <p>Submit and track support requests.</p>
+        </div>
+        <button class="btn btn--primary btn--sm" type="button" data-ticket-new>New ticket</button>
+      </header>
+
+      <!-- New ticket form (hidden by default) -->
+      <div class="ticket-form" data-ticket-form hidden>
+        <div class="form-group">
+          <label for="ticket-subject">Subject</label>
+          <input id="ticket-subject" type="text" class="input" maxlength="200" placeholder="Brief summary of your issue">
+        </div>
+        <div class="form-group">
+          <label for="ticket-category">Category</label>
+          <select id="ticket-category" class="input">
+            <option value="general">General</option>
+            <option value="account">Account</option>
+            <option value="billing">Billing</option>
+            <option value="technical">Technical</option>
+            <option value="abuse">Abuse report</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="ticket-message">Message</label>
+          <textarea id="ticket-message" class="input" rows="5" maxlength="8000" placeholder="Describe your issue in detail…"></textarea>
+        </div>
+        <div class="form-actions">
+          <button class="btn btn--primary" type="button" data-ticket-submit>Submit ticket</button>
+          <button class="btn btn--ghost" type="button" data-ticket-cancel>Cancel</button>
+        </div>
+        <p class="form-error" data-ticket-error hidden></p>
+      </div>
+
+      <!-- Ticket list -->
+      <div data-ticket-list>
+        <p class="muted" style="font-size:14px">Loading…</p>
+      </div>
+      <p class="empty-state" data-no-tickets hidden><svg class="ic" aria-hidden="true"><use href="#i-support"/></svg>No tickets yet. Create one if you need help.</p>
+
+      <!-- Ticket detail view (hidden by default) -->
+      <div class="ticket-detail" data-ticket-detail hidden>
+        <button class="btn btn--ghost btn--sm" type="button" data-ticket-back>Back to tickets</button>
+        <div class="ticket-info" data-ticket-info></div>
+        <div class="ticket-messages" data-ticket-messages></div>
+        <div class="ticket-reply-form" data-ticket-reply-form>
+          <textarea class="input" rows="3" maxlength="8000" placeholder="Type your reply…" data-ticket-reply-input></textarea>
+          <button class="btn btn--primary btn--sm" type="button" data-ticket-reply-submit>Reply</button>
+        </div>
+      </div>
     </section>
 
     <footer class="foot">

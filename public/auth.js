@@ -95,7 +95,7 @@ if (form) {
     wrap.innerHTML = `
       <header class="head">
         <h1 id="auth-title">Check your email</h1>
-        <p>We sent a verification link to <strong>${maskedEmail}</strong>. Click it to activate your account.</p>
+        <p>We sent a verification link to <strong>${esc(maskedEmail)}</strong>. Click it to activate your account.</p>
       </header>
       <p style="margin:16px 0 0;font-size:14px;color:#666">Didn't get it? Check your spam folder, or click below to resend.</p>
       <button class="btn" type="button" id="resend-btn" style="margin-top:16px">Resend verification email</button>
@@ -162,9 +162,28 @@ if (form) {
 
 /* ================= dashboard ================= */
 const dash = document.querySelector('[data-dashboard]');
-if (dash) {
+// The dashboard used to be one page with #sections; old links and payment return URLs
+// (/account?paid=1, ?feed_sub=1) are sent to the page that now holds that content.
+const MOVED = {
+  '#funds': '/account/billing', '#payments': '/account/billing', '#connection': '/account/proxies',
+  '#targeting': '/account/proxies', '#test': '/account/proxies', '#sandbox': '/account/playground',
+  '#unlocker': '/account/api-keys', '#keys': '/account/api-keys', '#data-feeds': '/account/feeds',
+  '#usage': '/account/usage',
+};
+const movedTo = dash && location.pathname === '/account'
+  ? (MOVED[location.hash] || (new URLSearchParams(location.search).has('paid') ? '/account/billing'
+    : new URLSearchParams(location.search).has('feed_sub') ? '/account/feeds' : null))
+  : null;
+if (movedTo) location.replace(movedTo + location.search);
+if (dash && !movedTo) {
   const $ = selector => dash.querySelector(selector);
   const set = (name, value) => { const el = $(`[data-field="${name}"]`); if (el) el.textContent = value; };
+  const hide = (selector, hidden) => { const el = $(selector); if (el) el.hidden = hidden; };
+  // On phones the nav is a scrolling row of pills: keep the current page's pill in view.
+  if (matchMedia('(max-width: 900px)').matches) {
+    const current = dash.querySelector('.snav__a.is-active');
+    if (current) current.parentElement.closest('.snav').scrollLeft = current.offsetLeft - 16;
+  }
   // Buttons carry an icon plus a .lbl span; only the label text changes so the icon survives.
   const lbl = (button, text) => { (button.querySelector('.lbl') || button).textContent = text; };
   const icon = id => {
@@ -205,28 +224,29 @@ if (dash) {
         set('price-res', `${usd(res)}/GB`);
         set('price-mob', `${usd(mob)}/GB`);
         set('price-unl', `${usd(unl * 1000)} per 1,000`);
-        $('[data-chip-mobile]').hidden = !me.mobile;
-        $('[data-chip-unlocker]').hidden = !me.unlocker;
+        hide('[data-chip-mobile]', !me.mobile);
+        hide('[data-chip-unlocker]', !me.unlocker);
         set('mobile-price', `${usd(mob)}/GB`);
         set('unlocker-price', `${usd(unl * 1000)} per 1,000 successful requests.`);
       }
       // Prepaid GB bought before the balance existed are still used first.
-      $('[data-prepaid]').hidden = me.quotaBytes === 0;
-      if (me.quotaBytes > 0) {
+      hide('[data-prepaid]', me.quotaBytes === 0);
+      if (me.quotaBytes > 0 && $('[data-meter]')) {
         set('remaining', traffic(me.remainingBytes));
         const percent = Math.min(100, Math.max(0, (me.usedBytes / me.quotaBytes) * 100));
         $('[data-meter-fill]').style.width = `${percent}%`;
         $('[data-meter]').setAttribute('aria-valuenow', String(Math.round(percent)));
         set('usage', `${traffic(me.usedBytes)} used of ${traffic(me.quotaBytes)}`);
       }
-      $('[data-empty]').hidden = (me.balanceMicros ?? 0) > 0 || me.remainingBytes > 0;
-      $('[data-mobile-option]').hidden = !me.mobile;
+      hide('[data-empty]', (me.balanceMicros ?? 0) > 0 || me.remainingBytes > 0);
+      hide('[data-mobile-option]', !me.mobile);
+      hide('[data-unlocker-off]', Boolean(me.unlocker));
       if (me.unlocker) {
-        $('[data-unlocker]').hidden = false;
+        hide('[data-unlocker]', false);
         dash.querySelectorAll('[data-unlocker-nav]').forEach(link => { link.hidden = false; });
         values['unlock-curl'] = `curl -X POST ${location.origin}/v1/unlock \\\n  -H "Authorization: Bearer YOUR_API_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{"url": "https://example.com/"}'`;
         set('unlock-curl', values['unlock-curl']);
-        loadKeys();
+        if (keyList || $('[data-field="ov-keys"]')) loadKeys();
         loadSandbox();
       }
 
@@ -239,6 +259,7 @@ if (dash) {
         const { host, port } = me.proxy;
         values.endpoint = `${host.includes(':') ? `[${host}]` : host}:${port}`;
         set('endpoint', `${me.proxy.scheme}://${values.endpoint}`);
+        set('ov-proxy', `Gateway ${values.endpoint} · user ${me.username}`);
         renderCurl('YOUR_PASSWORD');
       } else {
         set('endpoint', 'Not configured');
@@ -247,13 +268,37 @@ if (dash) {
     })
     .catch(() => set('remaining', 'Could not load'));
 
-  // Add funds: USD top-ups paid with USDT through a hosted invoice.
+  // Add funds: USD top-ups paid with card (Stripe) or USDT (NOWPayments).
   const packs = $('[data-packs]');
+  if (packs) {
   const buyError = $('[data-buy-error]');
-  if (new URLSearchParams(location.search).has('paid')) $('[data-paid]').hidden = false;
+  const payMethodTabs = document.querySelectorAll('[data-pay-method]');
+  let activePayMethod = 'stripe';
+  let payMethods = { crypto: false, stripe: false };
+  if (new URLSearchParams(location.search).has('paid')) hide('[data-paid]', false);
+
+  payMethodTabs.forEach(tab => {
+    tab.addEventListener('click', () => {
+      activePayMethod = tab.dataset.payMethod;
+      payMethodTabs.forEach(t => t.classList.toggle('pay-tab--active', t.dataset.payMethod === activePayMethod));
+    });
+  });
+
   fetch('/packages')
     .then(response => response.json())
-    .then(list => {
+    .then(result => {
+      const list = result.topups || result;
+      payMethods = result.methods || { crypto: true, stripe: false };
+      payMethodTabs.forEach(tab => {
+        if (!payMethods[tab.dataset.payMethod]) tab.hidden = true;
+      });
+      if (!payMethods.stripe && payMethods.crypto) {
+        activePayMethod = 'crypto';
+        payMethodTabs.forEach(t => t.classList.toggle('pay-tab--active', t.dataset.payMethod === 'crypto'));
+      }
+      if (payMethods.stripe && !payMethods.crypto) {
+        document.querySelector('[data-pay-methods]').hidden = true;
+      }
       packs.replaceChildren();
       packs.removeAttribute('aria-busy');
       list.forEach(topup => {
@@ -264,8 +309,8 @@ if (dash) {
         button.innerHTML = '<i class="pack__ic"><svg class="ic" aria-hidden="true"><use href="#i-coins"/></svg></i><b></b><span></span>';
         button.querySelector('b').textContent = `$${(topup.cents / 100).toFixed(0)}`;
         button.querySelector('span').textContent = topup.bonusPercent
-          ? `+${topup.bonusPercent}% · ${usd(topup.creditMicros)}`
-          : 'Pay with USDT';
+          ? `+${topup.bonusPercent}% bonus`
+          : 'Top up';
         packs.append(button);
       });
     })
@@ -278,26 +323,28 @@ if (dash) {
     packs.querySelectorAll('button').forEach(b => { b.disabled = true; });
     const label = button.querySelector('span').textContent;
     button.querySelector('span').textContent = 'Opening…';
+    const endpoint = activePayMethod === 'stripe' ? '/api/checkout/stripe' : '/api/checkout';
     try {
-      const { ok, data } = await post('/api/checkout', { topupId: button.dataset.pack });
+      const { ok, data } = await post(endpoint, { topupId: button.dataset.pack });
       if (ok && data.checkoutUrl) { location.assign(data.checkoutUrl); return; }
       throw new Error(data.error || 'Could not start the payment. Try again.');
     } catch (error) {
-      buyError.textContent = error.message === 'Online payment is not set up yet'
-        ? 'Online payment is not available yet. Ask us and we will credit your account manually.'
-        : error.message;
+      buyError.textContent = error.message;
       buyError.hidden = false;
     } finally {
       button.querySelector('span').textContent = label;
       packs.querySelectorAll('button').forEach(b => { b.disabled = false; });
     }
   });
+  }
 
   // API keys for the Web Unlocker: list, create (shown once), revoke (click twice).
   const keyList = $('[data-keys]');
   const keyError = $('[data-key-error]');
-  const showKeyError = message => { keyError.textContent = message; keyError.hidden = false; };
+  const showKeyError = message => { if (keyError) { keyError.textContent = message; keyError.hidden = false; } };
   function renderKeys(keys) {
+    set('ov-keys', keys.length === 1 ? '1 API key' : `${keys.length} API keys`);
+    if (!keyList) return;
     keyList.replaceChildren();
     $('[data-no-keys]').hidden = keys.length > 0;
     keyList.hidden = keys.length === 0;
@@ -330,6 +377,7 @@ if (dash) {
       .then(data => renderKeys(data.keys ?? []))
       .catch(() => showKeyError('Could not load your API keys. Refresh the page.'));
   }
+  if (keyList) {
   $('[data-key-form]').addEventListener('submit', async event => {
     event.preventDefault();
     keyError.hidden = true;
@@ -364,6 +412,7 @@ if (dash) {
     if (!ok) showKeyError(data.error || 'Could not revoke the key. Try again.');
     loadKeys();
   });
+  }
 
 
   /* ================= sandbox playground ================= */
@@ -564,6 +613,17 @@ if (dash) {
         if (!data) throw new Error(response.status === 504 ? 'The request took too long for the dashboard. Hard sites can take a few minutes: run it from your code with a sandbox key instead.' : 'The server returned an unexpected answer. Try again.');
         sbxLast = { data, status: response.status, ms: Date.now() - started };
         renderResult();
+        // Suggest data feeds when the unlocker is blocked
+        const oldBanner = sbx.querySelector('.feeds-suggestion');
+        if (oldBanner) oldBanner.remove();
+        if (!data.success && data.suggestion?.type === 'data_feed') {
+          const banner = document.createElement('div');
+          banner.className = 'notice notice--warn feeds-suggestion';
+          banner.style.marginTop = '12px';
+          banner.innerHTML = '<b>This site uses advanced bot protection.</b> We crawl it daily with custom infrastructure. '
+            + '<a href="/data-feeds" style="font-weight:600">Get structured data delivered instead &rarr;</a>';
+          sbx.querySelector('[data-sbx-result]').after(banner);
+        }
         if (data.sandbox?.mode === 'live') sbxQuota(data.sandbox.liveDailyLimit - data.sandbox.liveRemaining, data.sandbox.liveDailyLimit);
       } catch (error) {
         sbxError.textContent = error.message || 'Could not reach the server. Check your connection and try again.';
@@ -615,7 +675,7 @@ if (dash) {
   const regenerate = $('[data-regenerate]');
   const errorBox = $('[data-password-error]');
   let armed = false, disarmTimer;
-  regenerate.addEventListener('click', async () => {
+  regenerate?.addEventListener('click', async () => {
     errorBox.hidden = true;
     if (!armed) {
       armed = true;
@@ -647,7 +707,7 @@ if (dash) {
   });
   // Usage chart + recent requests + payment history
   function loadUsage() {
-    fetch('/api/usage/summary?days=30', { credentials: 'same-origin' })
+    if ($('[data-usage-chart]')) fetch('/api/usage/summary?days=30', { credentials: 'same-origin' })
       .then(r => r.json())
       .then(({ summary: days }) => {
         const wrap = $('[data-usage-chart]');
@@ -712,8 +772,9 @@ if (dash) {
                 : e.status >= 400 ? `<span class="badge badge--err">${e.status}</span>`
                 : `<span class="badge badge--warn">${e.status}</span>`)
               : '<span class="badge badge--muted">—</span>';
-            const domain = e.domain ? (e.domain.length > 28 ? e.domain.slice(0, 26) + '…' : e.domain) : '—';
-            tr.innerHTML = `<td class="mono">${timeStr}</td><td><span class="badge badge--muted">${e.kind}</span></td><td title="${e.domain || ''}">${domain}</td><td>${statusBadge}</td><td>${e.outcome || '—'}</td><td class="right mono">${traffic(e.bytes)}</td><td class="right mono">${e.billed ? usd(e.costMicros) : '—'}</td><td>${e.billed ? '<span class="badge badge--ok">Yes</span>' : '<span class="badge badge--muted">No</span>'}</td>`;
+            const domain = e.domain ? esc(e.domain.length > 28 ? e.domain.slice(0, 26) + '…' : e.domain) : '—';
+            const domainTitle = esc(e.domain || '');
+            tr.innerHTML = `<td class="mono">${timeStr}</td><td><span class="badge badge--muted">${esc(e.kind)}</span></td><td title="${domainTitle}">${domain}</td><td>${statusBadge}</td><td>${esc(e.outcome || '—')}</td><td class="right mono">${traffic(e.bytes)}</td><td class="right mono">${e.billed ? usd(e.costMicros) : '—'}</td><td>${e.billed ? '<span class="badge badge--ok">Yes</span>' : '<span class="badge badge--muted">No</span>'}</td>`;
             tbody.append(tr);
           });
           table.append(tbody);
@@ -728,11 +789,11 @@ if (dash) {
           $('[data-usage-events]').innerHTML = '<p class="muted" style="font-size:14px">Could not load requests.</p>';
         });
     }
-    loadEvents(1);
+    if ($('[data-usage-events]')) loadEvents(1);
     $('[data-usage-prev]')?.addEventListener('click', () => { if (usagePage > 1) loadEvents(usagePage - 1); });
     $('[data-usage-next]')?.addEventListener('click', () => loadEvents(usagePage + 1));
 
-    fetch('/api/payments?limit=20', { credentials: 'same-origin' })
+    if ($('[data-payment-list]')) fetch('/api/payments?limit=20', { credentials: 'same-origin' })
       .then(r => r.json())
       .then(({ payments }) => {
         payments = payments || [];
@@ -749,7 +810,7 @@ if (dash) {
         payments.forEach(p => {
           const tr = document.createElement('tr');
           const date = new Date(p.processedAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
-          tr.innerHTML = `<td class="mono">${date}</td><td>${p.packageId || p.eventId || '—'}</td><td class="right mono">${usd(p.micros)}</td>`;
+          tr.innerHTML = `<td class="mono">${date}</td><td>${esc(p.packageId || p.eventId || '—')}</td><td class="right mono">${usd(p.micros)}</td>`;
           tbody.append(tr);
         });
         table.append(tbody);
@@ -760,25 +821,6 @@ if (dash) {
       });
   }
   loadUsage();
-
-  // Sidebar: highlight the section being read.
-  const links = [...dash.querySelectorAll('.snav__a[href^="#"]')];
-  const sections = links.map(a => document.getElementById(a.getAttribute('href').slice(1))).filter(Boolean);
-  const mark = id => links.forEach(a => {
-    const on = a.getAttribute('href') === `#${id}`;
-    a.classList.toggle('is-active', on);
-    if (on) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current');
-  });
-  if ('IntersectionObserver' in window && sections.length) {
-    const visible = new Map();
-    const spy = new IntersectionObserver(entries => {
-      entries.forEach(e => visible.set(e.target.id, e.isIntersecting ? e.intersectionRatio : 0));
-      const top = [...visible].filter(([, r]) => r > 0).sort((a, b) => sections.findIndex(x => x.id === a[0]) - sections.findIndex(x => x.id === b[0]))[0];
-      if (top) mark(top[0]);
-    }, { rootMargin: '-15% 0px -55% 0px', threshold: [0, .1, .5] });
-    sections.forEach(sec => spy.observe(sec));
-  }
-
 }
 
 const logout = document.querySelector('[data-logout]');
@@ -789,4 +831,583 @@ if (logout) {
     location.assign('/login');
   });
 }
+
+// --- Data Feeds dashboard section ---
+const feedsSubs = document.querySelector('[data-feeds-subs]');
+const noFeeds = document.querySelector('[data-no-feeds]');
+const deliveryPanel = document.querySelector('[data-delivery-panel]');
+const deliveryForm = document.querySelector('[data-delivery-form]');
+const deliveryOk = document.querySelector('[data-delivery-ok]');
+const deliveryError = document.querySelector('[data-delivery-error]');
+const deliveryFeedName = document.querySelector('[data-delivery-feed-name]');
+
+
+function formatDate(d) { return d ? new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'; }
+
+if (new URLSearchParams(location.search).has('feed_sub')) {
+  var banner = document.querySelector('[data-feed-sub-ok]');
+  if (banner) banner.hidden = false;
+}
+
+function formatEur(cents) { return '€' + (cents / 100).toFixed(0); }
+
+function deliveryLink(subId, label, cls) {
+  return '<a class="' + cls + '" href="/account/feeds/delivery?sub=' + encodeURIComponent(subId) + '" data-configure-delivery="">' + label + '</a>';
+}
+
+var METHOD_LABELS = { sftp: 'SFTP', s3: 'Amazon S3', gcs: 'Google Cloud Storage', snowflake: 'Snowflake', webhook: 'Webhook', api: 'API pull' };
+
+function deliveryConfigured(dc) { return Boolean(dc && dc.method); }
+
+function deliveryTarget(dc) {
+  if (dc.method === 'manual') return dc.notes || 'Delivered outside Veyora';
+  if (dc.method === 'sftp') return 'SFTP: ' + (dc.sftp_host || '');
+  if (dc.method === 's3') return 'S3: ' + (dc.bucket || '');
+  if (dc.method === 'gcs') return 'GCS: ' + (dc.bucket || '');
+  if (dc.method === 'snowflake') return 'Snowflake: ' + (dc.snowflake_table || '');
+  return METHOD_LABELS[dc.method] || dc.method;
+}
+
+function renderSubscriptions(subs) {
+  if (!feedsSubs) return;
+  if (!subs.length) {
+    feedsSubs.innerHTML = '';
+    if (noFeeds) noFeeds.hidden = false;
+    if (deliveryPanel) deliveryPanel.hidden = true;
+    return;
+  }
+  if (noFeeds) noFeeds.hidden = true;
+  var html = '<div class="usage-table-wrap"><table class="usage-table" style="width:100%"><thead><tr>'
+    + '<th>Feed</th><th>Status</th><th>Price</th><th>Frequency</th><th>Delivery</th><th>Paid until</th><th>Last delivery</th><th></th>'
+    + '</tr></thead><tbody>';
+  subs.forEach(function (s) {
+    var ld = s.last_delivery;
+    var statusClass = s.status === 'active' ? 'feed-chip--active' : s.status === 'paused' ? '' : 'feed-chip--coming';
+    var paidUntil = s.current_period_end ? formatDate(s.current_period_end) : (s.stripe_subscription_id ? 'Active' : '—');
+    var dc = s.delivery_config;
+    var deliveryHtml;
+    if (deliveryConfigured(dc)) {
+      var tested = dc.last_test_ok === false ? ' feed-chip--coming' : ' feed-chip--active';
+      deliveryHtml = '<span class="feed-chip' + tested + '" style="font-size:11px" title="' + esc(dc.last_test_ok === false ? 'Last connection test failed: ' + (dc.last_test_error || '') : '') + '">'
+        + esc(deliveryTarget(dc)) + (dc.method === 'manual' ? ' · external' : ' · ' + esc((dc.format || 'jsonl').toUpperCase())) + '</span>';
+    } else if (s.status === 'active') {
+      deliveryHtml = deliveryLink(s.id, 'Setup needed', 'btn btn--sm btn--warn');
+    } else {
+      deliveryHtml = '<span class="muted" style="font-size:12px">—</span>';
+    }
+    var actions = '';
+    if (s.status === 'pending' && !s.stripe_subscription_id) {
+      actions += '<button class="btn btn--sm" data-feed-checkout="' + s.id + '">Complete payment</button> ';
+    }
+    if (s.status === 'active') {
+      actions += deliveryLink(s.id, deliveryConfigured(dc) ? 'Edit delivery' : 'Configure delivery', 'btn btn--ghost btn--sm') + ' ';
+      actions += '<button class="btn btn--ghost btn--sm" data-feed-pause="' + s.id + '">Pause</button> ';
+    }
+    if (s.status === 'paused') {
+      actions += '<button class="btn btn--sm" data-feed-resume="' + s.id + '">Resume</button> ';
+    }
+    if (s.status !== 'cancelled') {
+      actions += '<button class="btn btn--ghost btn--sm" style="color:var(--red,#e53935)" data-feed-cancel="' + s.id + '">Cancel</button>';
+    }
+    html += '<tr>'
+      + '<td><b>' + esc(s.site_name) + '</b><br><small style="color:var(--muted)">' + esc(s.site_domain) + '</small></td>'
+      + '<td><span class="feed-chip ' + statusClass + '">' + esc(s.status) + '</span></td>'
+      + '<td>' + formatEur(s.price_cents) + '/mo</td>'
+      + '<td>' + esc(s.frequency) + '</td>'
+      + '<td>' + deliveryHtml + '</td>'
+      + '<td>' + paidUntil + '</td>'
+      + '<td>' + (ld ? formatDate(ld.completed_at) + ' (' + (ld.delivered_count || '—') + ' rows)' : '—') + '</td>'
+      + '<td>' + actions + '</td>'
+      + '</tr>';
+  });
+  html += '</tbody></table></div>';
+  feedsSubs.innerHTML = html;
+
+  feedsSubs.querySelectorAll('[data-feed-checkout]').forEach(function (btn) {
+    btn.addEventListener('click', async function () {
+      btn.disabled = true;
+      btn.textContent = 'Redirecting...';
+      try {
+        var r = await fetch('/api/subscriptions/' + btn.dataset.feedCheckout + '/checkout', {
+          method: 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' }, body: '{}',
+        });
+        var data = await r.json();
+        if (!r.ok) throw new Error(data.error || 'Checkout failed');
+        if (data.checkoutUrl) location.assign(data.checkoutUrl);
+      } catch (e) {
+        btn.disabled = false;
+        btn.textContent = 'Complete payment';
+        alert(e.message);
+      }
+    });
+  });
+
+  feedsSubs.querySelectorAll('[data-feed-pause]').forEach(function (btn) {
+    btn.addEventListener('click', async function () {
+      if (!confirm('Pause this subscription? Data deliveries will stop.')) return;
+      btn.disabled = true;
+      try {
+        var r = await fetch('/api/subscriptions/' + btn.dataset.feedPause, {
+          method: 'PATCH', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'paused' }),
+        });
+        if (!r.ok) { var d = await r.json(); throw new Error(d.error || 'Failed'); }
+        loadSubscriptions();
+      } catch (e) { btn.disabled = false; alert(e.message); }
+    });
+  });
+
+  feedsSubs.querySelectorAll('[data-feed-resume]').forEach(function (btn) {
+    btn.addEventListener('click', async function () {
+      btn.disabled = true;
+      try {
+        var r = await fetch('/api/subscriptions/' + btn.dataset.feedResume, {
+          method: 'PATCH', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'active' }),
+        });
+        if (!r.ok) { var d = await r.json(); throw new Error(d.error || 'Failed'); }
+        loadSubscriptions();
+      } catch (e) { btn.disabled = false; alert(e.message); }
+    });
+  });
+
+  feedsSubs.querySelectorAll('[data-feed-cancel]').forEach(function (btn) {
+    btn.addEventListener('click', async function () {
+      if (!confirm('Cancel this subscription? This cannot be undone.')) return;
+      btn.disabled = true;
+      try {
+        var r = await fetch('/api/subscriptions/' + btn.dataset.feedCancel, {
+          method: 'DELETE', credentials: 'same-origin',
+        });
+        if (!r.ok) { var d = await r.json(); throw new Error(d.error || 'Failed'); }
+        loadSubscriptions();
+      } catch (e) { btn.disabled = false; alert(e.message); }
+    });
+  });
+}
+
+function esc(s) {
+  var d = document.createElement('div');
+  d.textContent = s || '';
+  return d.innerHTML;
+}
+
+function loadSubscriptions() {
+  if (!feedsSubs) return;
+  fetch('/api/subscriptions', { credentials: 'same-origin' })
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (data) { if (data) renderSubscriptions(data.subscriptions || []); })
+    .catch(function () {});
+}
+
+// Delivery setup page: /account/feeds/delivery?sub=<id> edits one subscription's delivery.
+if (deliveryForm) {
+  var subParam = new URLSearchParams(location.search).get('sub') || '';
+  var missing = document.querySelector('[data-delivery-missing]');
+  var testBtn = deliveryForm.querySelector('[data-delivery-test]');
+  var saveBtn = deliveryForm.querySelector('[data-delivery-save]');
+  var testOk = document.querySelector('[data-test-ok]');
+  var savedConfig = null;
+  var btnLabel = function (btn, text) { (btn.querySelector('.lbl') || btn).textContent = text; };
+  var showMissing = function () { if (missing) missing.hidden = false; if (deliveryPanel) deliveryPanel.hidden = true; };
+  var showError = function (message) { deliveryError.textContent = message; deliveryError.hidden = false; };
+  var clearNotices = function () { deliveryOk.hidden = true; deliveryError.hidden = true; testOk.hidden = true; };
+  var currentMethod = function () { var c = deliveryForm.querySelector('input[name="method"]:checked'); return c ? c.value : 'sftp'; };
+  var groupFor = function (method) { return deliveryForm.querySelector('[data-method-fields="' + method + '"]'); };
+
+  var setMethod = function (method) {
+    var radio = deliveryForm.querySelector('input[name="method"][value="' + method + '"]');
+    if (radio) radio.checked = true;
+    deliveryForm.querySelectorAll('[data-method-fields]').forEach(function (group) { group.hidden = group.dataset.methodFields !== method; });
+    deliveryForm.querySelector('[data-format-row]').hidden = method === 'snowflake';
+    deliveryForm.querySelector('[data-format-snowflake]').hidden = method !== 'snowflake';
+    var group = groupFor(method);
+    group.querySelectorAll('input[data-secret]').forEach(function (input) {
+      var saved = savedConfig && savedConfig.method === method && savedConfig[input.dataset.secret];
+      input.placeholder = saved ? 'Saved · leave blank to keep it' : (method === 'webhook' ? 'Optional' : '');
+    });
+    testBtn.disabled = !(savedConfig && savedConfig.method === method);
+  };
+
+  var fill = function (dc) {
+    if (!dc) return;
+    deliveryForm.format.value = dc.format || 'jsonl';
+    var group = groupFor(dc.method);
+    if (!group) return;
+    group.querySelectorAll('input:not([data-secret]), select').forEach(function (input) {
+      if (dc[input.name] !== null && dc[input.name] !== undefined) input.value = dc[input.name];
+    });
+  };
+
+  var describe = function (dc) {
+    var current = document.querySelector('[data-delivery-current]');
+    if (!current) return;
+    if (!deliveryConfigured(dc)) { current.hidden = true; return; }
+    if (dc.method === 'manual') {
+      current.textContent = 'This feed is currently delivered outside Veyora (' + deliveryTarget(dc) + '), and those deliveries appear in your history. Save a method below to have Veyora deliver it instead.';
+      current.hidden = false;
+      return;
+    }
+    var test = dc.last_test_at
+      ? (dc.last_test_ok ? ' Last connection test passed.' : ' Last connection test failed: ' + (dc.last_test_error || 'unknown error') + '.')
+      : ' Not tested yet.';
+    current.textContent = 'Currently delivering by ' + METHOD_LABELS[dc.method] + (dc.method === 'snowflake' ? '' : ' as ' + (dc.format || 'jsonl').toUpperCase())
+      + ' (' + deliveryTarget(dc) + ').' + test;
+    current.hidden = false;
+  };
+
+  var renderApiSnippet = function (subId) {
+    var code = document.querySelector('[data-field="api-curl"]');
+    if (code) code.textContent = 'curl -fL -H "Authorization: Bearer YOUR_API_KEY" \\\n  -o latest-snapshot \\\n  ' + location.origin + '/v1/feeds/' + subId + '/latest';
+  };
+
+  deliveryForm.addEventListener('change', function (event) {
+    if (event.target.name === 'method') { clearNotices(); setMethod(event.target.value); }
+  });
+
+  var copyApi = deliveryForm.querySelector('[data-copy="api-curl"]');
+  if (copyApi) copyApi.addEventListener('click', function () {
+    var code = document.querySelector('[data-field="api-curl"]');
+    if (code && navigator.clipboard) navigator.clipboard.writeText(code.textContent).then(function () {
+      btnLabel(copyApi, 'Copied');
+      setTimeout(function () { btnLabel(copyApi, 'Copy'); }, 1600);
+    }).catch(function () {});
+  });
+
+  var load = function () {
+    return fetch('/api/subscriptions', { credentials: 'same-origin' })
+      .then(function (r) {
+        if (r.status === 401) { location.assign('/login'); return null; }
+        return r.ok ? r.json() : null;
+      })
+      .then(function (data) {
+        var sub = data && (data.subscriptions || []).find(function (s) { return s.id === subParam; });
+        if (!sub) { showMissing(); return; }
+        if (missing) missing.hidden = true;
+        if (deliveryPanel) deliveryPanel.hidden = false;
+        deliveryForm.subscription_id.value = sub.id;
+        if (deliveryFeedName) deliveryFeedName.textContent = sub.site_name;
+        document.title = 'Delivery setup: ' + sub.site_name + ' | Veyora';
+        var dcNow = deliveryConfigured(sub.delivery_config) ? sub.delivery_config : null;
+        savedConfig = dcNow && dcNow.method !== 'manual' ? dcNow : null;
+        fill(savedConfig);
+        setMethod(savedConfig ? savedConfig.method : 'sftp');
+        describe(dcNow);
+        renderApiSnippet(sub.id);
+      });
+  };
+
+  if (!/^[0-9a-f-]{36}$/.test(subParam)) showMissing();
+  else load().catch(showMissing);
+
+  deliveryForm.addEventListener('submit', async function (event) {
+    event.preventDefault();
+    clearNotices();
+    var subId = deliveryForm.subscription_id.value;
+    if (!subId) return;
+    var method = currentMethod();
+    var payload = { method: method, format: deliveryForm.format.value };
+    groupFor(method).querySelectorAll('input[name], select[name]').forEach(function (input) { payload[input.name] = input.value; });
+    saveBtn.disabled = true;
+    btnLabel(saveBtn, 'Saving…');
+    try {
+      var response = await fetch('/api/subscriptions/' + subId + '/delivery-config', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), credentials: 'same-origin',
+      });
+      var data = await response.json().catch(function () { return {}; });
+      if (!response.ok) throw new Error(data.error || 'Could not save the delivery settings. Try again.');
+      groupFor(method).querySelectorAll('input[data-secret]').forEach(function (input) { input.value = ''; });
+      await load();
+      deliveryOk.hidden = false;
+    } catch (error) {
+      showError(error.message);
+    } finally {
+      saveBtn.disabled = false;
+      btnLabel(saveBtn, 'Save delivery settings');
+    }
+  });
+
+  testBtn.addEventListener('click', async function () {
+    clearNotices();
+    var subId = deliveryForm.subscription_id.value;
+    testBtn.disabled = true;
+    var started = Date.now();
+    var tick = function () { btnLabel(testBtn, 'Testing… ' + Math.round((Date.now() - started) / 1000) + ' s'); };
+    tick();
+    var timer = setInterval(tick, 1000);
+    try {
+      var response = await fetch('/api/subscriptions/' + subId + '/delivery-test', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', credentials: 'same-origin',
+      });
+      var data = await response.json().catch(function () { return {}; });
+      if (!response.ok) throw new Error(data.error || 'The test could not run. Try again.');
+      if (!data.ok) throw new Error('Connection test failed: ' + data.error);
+      var method = currentMethod();
+      document.querySelector('[data-test-ok-text]').textContent = method === 'api'
+        ? 'API pull is ready. The file appears at the address above after the next delivery.'
+        : method === 'webhook' ? 'Your endpoint accepted a signed test event (delivery.test).'
+        : method === 'snowflake' ? 'Signed in to Snowflake and the table is ready.'
+        : 'Connected and wrote a small test file (then removed it).';
+      testOk.hidden = false;
+      await load();
+    } catch (error) {
+      showError(error.message);
+      load().catch(function () {});
+    } finally {
+      clearInterval(timer);
+      btnLabel(testBtn, 'Test connection');
+      testBtn.disabled = !(savedConfig && savedConfig.method === currentMethod());
+    }
+  });
+}
+
+// Delivery history: every log of every subscription, newest first.
+var deliveriesWrap = document.querySelector('[data-deliveries]');
+if (deliveriesWrap) {
+  var bytes = function (n) { return n == null ? '—' : n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n >= 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB'; };
+  var statusChip = function (s) {
+    var tone = s === 'delivered' ? 'badge--ok' : s === 'failed' ? 'badge--err' : s === 'skipped' ? 'badge--muted' : 'badge--warn';
+    return '<span class="badge ' + tone + '">' + esc(s) + '</span>';
+  };
+  fetch('/api/subscriptions', { credentials: 'same-origin' })
+    .then(function (r) {
+      if (r.status === 401) { location.assign('/login'); return null; }
+      return r.ok ? r.json() : null;
+    })
+    .then(function (data) {
+      var subs = (data && data.subscriptions) || [];
+      return Promise.all(subs.map(function (s) {
+        return fetch('/api/subscriptions/' + s.id + '/deliveries', { credentials: 'same-origin' })
+          .then(function (r) { return r.ok ? r.json() : { deliveries: [] }; })
+          .then(function (d) { return (d.deliveries || []).map(function (row) { row.site_name = s.site_name; return row; }); })
+          .catch(function () { return []; });
+      }));
+    })
+    .then(function (lists) {
+      var rows = [].concat.apply([], lists || []).sort(function (a, b) {
+        return String(b.snapshot_date).localeCompare(String(a.snapshot_date)) || String(b.started_at).localeCompare(String(a.started_at));
+      });
+      deliveriesWrap.removeAttribute('aria-busy');
+      var none = document.querySelector('[data-no-deliveries]');
+      if (none) none.hidden = rows.length > 0;
+      if (!rows.length) { deliveriesWrap.innerHTML = ''; return; }
+      var html = '<table class="usage-table"><thead><tr><th>Snapshot</th><th>Feed</th><th>Status</th><th>Destination</th>'
+        + '<th class="right">Records</th><th class="right">Size</th><th>Delivered</th><th>Details</th></tr></thead><tbody>';
+      var destination = function (d) {
+        var to = String(d.delivered_to || '').replace(/^(sftp|s3|gs|snowflake):\/\//, function (m, scheme) {
+          return { sftp: 'SFTP ', s3: 'S3 ', gs: 'GCS ', snowflake: 'Snowflake ' }[scheme];
+        });
+        var label = to ? esc(to.length > 48 ? to.slice(0, 46) + '…' : to) : '—';
+        var tag = d.source === 'external' ? ' <span class="badge badge--muted" title="Sent by the crawl job, outside Veyora">external</span>' : '';
+        return '<span title="' + esc(d.delivered_to || '') + '">' + label + '</span>' + tag;
+      };
+      rows.forEach(function (d) {
+        html += '<tr><td class="mono">' + formatDate(d.snapshot_date) + '</td><td>' + esc(d.site_name) + '</td>'
+          + '<td>' + statusChip(d.status) + '</td><td>' + destination(d) + '</td>'
+          + '<td class="right mono">' + (d.record_count != null ? Number(d.record_count).toLocaleString('en') : '—') + '</td>'
+          + '<td class="right mono">' + bytes(d.file_size_bytes) + '</td>'
+          + '<td class="mono">' + (d.completed_at ? new Date(d.completed_at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—') + '</td>'
+          + '<td>' + (d.error ? '<small class="muted">' + esc(String(d.error).slice(0, 140)) + '</small>' : '') + '</td></tr>';
+      });
+      deliveriesWrap.innerHTML = html + '</tbody></table>';
+    })
+    .catch(function () {
+      deliveriesWrap.removeAttribute('aria-busy');
+      deliveriesWrap.innerHTML = '<p class="muted" style="font-size:14px">Could not load your deliveries. Refresh the page.</p>';
+    });
+}
+
+// Overview: one line summarising the feed subscriptions.
+var ovFeeds = document.querySelector('[data-field="ov-feeds"]');
+if (ovFeeds) {
+  fetch('/api/subscriptions', { credentials: 'same-origin' })
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (data) {
+      var subs = ((data && data.subscriptions) || []).filter(function (s) { return s.status !== 'cancelled'; });
+      if (!subs.length) { ovFeeds.textContent = 'No feeds yet: browse the catalog to add one'; return; }
+      var needSetup = subs.filter(function (s) { return s.status === 'active' && !deliveryConfigured(s.delivery_config); }).length;
+      ovFeeds.textContent = subs.length + (subs.length === 1 ? ' feed' : ' feeds') + (needSetup ? ' · ' + needSetup + ' need delivery setup' : ' · all delivering');
+    })
+    .catch(function () {});
+}
+
+loadSubscriptions();
+
+
+})();
+
+// Phones: the dashboard tabs scroll sideways; bring the current page's tab into view.
+(function () {
+  var nav = document.querySelector('.snav');
+  var active = nav && nav.querySelector('.snav__a.is-active');
+  if (!nav || !active || nav.scrollWidth <= nav.clientWidth) return;
+  nav.scrollLeft = Math.max(0, active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2);
+})();
+
+// ---- Tickets ----
+(function () {
+  'use strict';
+  var section = document.getElementById('tickets');
+  if (!section) return;
+
+  var newBtn = section.querySelector('[data-ticket-new]');
+  var form = section.querySelector('[data-ticket-form]');
+  var submitBtn = section.querySelector('[data-ticket-submit]');
+  var cancelBtn = section.querySelector('[data-ticket-cancel]');
+  var errorEl = section.querySelector('[data-ticket-error]');
+  var listEl = section.querySelector('[data-ticket-list]');
+  var emptyEl = section.querySelector('[data-no-tickets]');
+  var detailEl = section.querySelector('[data-ticket-detail]');
+  var backBtn = section.querySelector('[data-ticket-back]');
+  var infoEl = section.querySelector('[data-ticket-info]');
+  var msgsEl = section.querySelector('[data-ticket-messages]');
+  var replyForm = section.querySelector('[data-ticket-reply-form]');
+  var replyInput = section.querySelector('[data-ticket-reply-input]');
+  var replyBtn = section.querySelector('[data-ticket-reply-submit]');
+
+  var subjectInput = document.getElementById('ticket-subject');
+  var categoryInput = document.getElementById('ticket-category');
+  var messageInput = document.getElementById('ticket-message');
+
+  function esc(s) { var d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+
+  function ago(dateStr) {
+    var d = new Date(dateStr);
+    var diff = (Date.now() - d.getTime()) / 1000;
+    if (diff < 60) return 'just now';
+    if (diff < 3600) return Math.floor(diff / 60) + 'm ago';
+    if (diff < 86400) return Math.floor(diff / 3600) + 'h ago';
+    return Math.floor(diff / 86400) + 'd ago';
+  }
+
+  function statusBadge(status) {
+    var colors = { open: '#22c55e', awaiting_reply: '#eab308', resolved: '#6b7280', closed: '#6b7280' };
+    var labels = { open: 'Open', awaiting_reply: 'Awaiting reply', resolved: 'Resolved', closed: 'Closed' };
+    return '<span style="display:inline-block;padding:2px 8px;border-radius:9999px;font-size:12px;font-weight:500;background:' + (colors[status] || '#6b7280') + '20;color:' + (colors[status] || '#6b7280') + '">' + (labels[status] || status) + '</span>';
+  }
+
+  function showList() {
+    form.hidden = true;
+    detailEl.hidden = true;
+    listEl.hidden = false;
+    emptyEl.hidden = true;
+    newBtn.hidden = false;
+  }
+
+  function showForm() {
+    form.hidden = false;
+    errorEl.hidden = true;
+    detailEl.hidden = true;
+    listEl.hidden = true;
+    emptyEl.hidden = true;
+    newBtn.hidden = true;
+    subjectInput.value = '';
+    categoryInput.value = 'general';
+    messageInput.value = '';
+    subjectInput.focus();
+  }
+
+  function showDetail() {
+    form.hidden = true;
+    listEl.hidden = true;
+    emptyEl.hidden = true;
+    detailEl.hidden = false;
+    newBtn.hidden = true;
+  }
+
+  async function loadTickets() {
+    try {
+      var resp = await fetch('/api/tickets', { credentials: 'same-origin' });
+      if (!resp.ok) return;
+      var data = await resp.json();
+      if (!data.tickets || !data.tickets.length) {
+        listEl.innerHTML = '';
+        listEl.hidden = true;
+        emptyEl.hidden = false;
+        return;
+      }
+      emptyEl.hidden = true;
+      listEl.hidden = false;
+      listEl.innerHTML = '<table class="usage-table" style="width:100%"><thead><tr><th>Subject</th><th>Category</th><th>Status</th><th>Updated</th></tr></thead><tbody>' +
+        data.tickets.map(function (t) {
+          return '<tr class="ticket-row" data-ticket-id="' + t.id + '" style="cursor:pointer"><td>' + esc(t.subject) + '</td><td>' + esc(t.category) + '</td><td>' + statusBadge(t.status) + '</td><td>' + ago(t.updated_at) + '</td></tr>';
+        }).join('') + '</tbody></table>';
+      listEl.querySelectorAll('.ticket-row').forEach(function (row) {
+        row.addEventListener('click', function () { loadTicket(row.getAttribute('data-ticket-id')); });
+      });
+    } catch (e) { /* ignore */ }
+  }
+
+  async function loadTicket(id) {
+    showDetail();
+    msgsEl.innerHTML = '<p class="muted" style="font-size:14px">Loading…</p>';
+    try {
+      var resp = await fetch('/api/tickets/' + id, { credentials: 'same-origin' });
+      if (!resp.ok) { showList(); return; }
+      var data = await resp.json();
+      var t = data.ticket;
+      infoEl.innerHTML = '<h3 style="margin:0 0 4px">' + esc(t.subject) + '</h3>' +
+        '<p style="margin:0;font-size:13px;color:var(--c-muted)">' + esc(t.category) + ' · ' + statusBadge(t.status) + ' · opened ' + ago(t.created_at) + '</p>';
+      msgsEl.innerHTML = data.messages.map(function (m) {
+        var isAdmin = m.sender === 'admin';
+        return '<div style="margin:12px 0;padding:12px 16px;border-radius:10px;max-width:85%;' +
+          (isAdmin ? 'background:var(--c-surface-alt,#f0f0ee);margin-right:auto;' : 'background:var(--c-primary,#FFDD1F)22;margin-left:auto;') + '">' +
+          '<div style="font-size:12px;color:var(--c-muted);margin-bottom:4px"><strong>' + (isAdmin ? 'Support' : 'You') + '</strong> · ' + ago(m.created_at) + '</div>' +
+          '<div style="font-size:14px;white-space:pre-wrap">' + esc(m.body) + '</div></div>';
+      }).join('');
+      msgsEl.scrollTop = msgsEl.scrollHeight;
+
+      var closed = t.status === 'closed';
+      replyForm.hidden = closed;
+      replyInput.value = '';
+      replyBtn.onclick = async function () {
+        var msg = replyInput.value.trim();
+        if (!msg) return;
+        replyBtn.disabled = true;
+        try {
+          var r = await fetch('/api/tickets/' + id + '/reply', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ message: msg }),
+            credentials: 'same-origin',
+          });
+          if (r.ok) { loadTicket(id); }
+          else { var e = await r.json().catch(function () { return {}; }); alert(e.error || 'Failed to send reply'); }
+        } finally { replyBtn.disabled = false; }
+      };
+    } catch (e) { showList(); }
+  }
+
+  newBtn.addEventListener('click', showForm);
+  cancelBtn.addEventListener('click', function () { showList(); loadTickets(); });
+  backBtn.addEventListener('click', function () { showList(); loadTickets(); });
+
+  submitBtn.addEventListener('click', async function () {
+    errorEl.hidden = true;
+    var subject = subjectInput.value.trim();
+    var category = categoryInput.value;
+    var message = messageInput.value.trim();
+    if (subject.length < 3) { errorEl.textContent = 'Subject must be at least 3 characters.'; errorEl.hidden = false; return; }
+    if (message.length < 10) { errorEl.textContent = 'Message must be at least 10 characters.'; errorEl.hidden = false; return; }
+    submitBtn.disabled = true;
+    try {
+      var resp = await fetch('/api/tickets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ subject: subject, category: category, message: message }),
+        credentials: 'same-origin',
+      });
+      var data = await resp.json().catch(function () { return {}; });
+      if (resp.ok && data.ticket) {
+        showList();
+        loadTickets();
+      } else {
+        errorEl.textContent = data.error || 'Failed to create ticket.';
+        errorEl.hidden = false;
+      }
+    } finally { submitBtn.disabled = false; }
+  });
+
+  loadTickets();
 })();

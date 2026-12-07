@@ -1254,7 +1254,7 @@ export function createUnlocker({
     }
     const started = Date.now();
     const exit = newExit(actualPool);
-    const timeout = solver ? 210_000 : browser ? (config.browserTimeoutMs ?? 45_000) : config.attemptTimeoutMs;
+    const timeout = solver ? 210_000 : (browser && useCamoufox) ? 90_000 : browser ? (config.browserTimeoutMs ?? 45_000) : config.attemptTimeoutMs;
     try {
       const result = solver
         ? await solverFetchOnExit(exit, username, country, url, started + timeout)

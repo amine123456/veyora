@@ -36,6 +36,12 @@ function usage() {
   console.log('  npm run admin -- password <username|email>');
   console.log('  npm run admin -- enable|disable <username|email>');
   console.log('  npm run admin -- list');
+  console.log('  npm run admin -- tickets [list|stats]');
+  console.log('  npm run admin -- tickets show <ticket-id>');
+  console.log('  npm run admin -- tickets reply <ticket-id> <message>');
+  console.log('  npm run admin -- tickets close <ticket-id>');
+  console.log('  npm run admin -- tickets status <ticket-id> <status>');
+  console.log('  npm run admin -- tickets priority <ticket-id> <priority>');
 }
 
 // While the server runs it owns the store, so commands go through its loopback admin
@@ -182,6 +188,76 @@ async function main() {
       remaining: display(client.remainingBytes),
       balance: `$${((client.balanceMicros ?? 0) / MICROS_PER_USD).toFixed(4)}`,
     })));
+    return;
+  }
+
+  if (command === 'tickets') {
+    const sub = args[0] ?? 'list';
+    if (sub === 'list') {
+      const data = await api('GET', '/tickets');
+      if (!data) throw new Error('tickets needs the running server and ADMIN_TOKEN');
+      if (!data.tickets.length) { console.log('No tickets.'); return; }
+      console.table(data.tickets.map((t) => ({
+        id: t.id.slice(0, 8),
+        user: t.email ?? t.username,
+        subject: t.subject.slice(0, 50),
+        status: t.status,
+        priority: t.priority,
+        msgs: t.message_count,
+        updated: new Date(t.updated_at).toLocaleString(),
+      })));
+      return;
+    }
+    if (sub === 'stats') {
+      const stats = await api('GET', '/tickets/stats');
+      if (!stats) throw new Error('tickets stats needs the running server and ADMIN_TOKEN');
+      console.log(`Open: ${stats.open}  Awaiting reply: ${stats.awaiting_reply}  Resolved: ${stats.resolved}  Closed: ${stats.closed}`);
+      return;
+    }
+    if (sub === 'show' && args[1]) {
+      const data = await api('GET', `/tickets/${args[1]}`);
+      if (!data) throw new Error('tickets show needs the running server and ADMIN_TOKEN');
+      const t = data.ticket;
+      console.log(`Ticket: ${t.id}`);
+      console.log(`User: ${t.email ?? t.username}  Status: ${t.status}  Priority: ${t.priority}  Category: ${t.category}`);
+      console.log(`Subject: ${t.subject}`);
+      console.log(`Created: ${new Date(t.created_at).toLocaleString()}  Updated: ${new Date(t.updated_at).toLocaleString()}`);
+      console.log('---');
+      for (const m of data.messages) {
+        const tag = m.sender === 'admin' ? '[ADMIN]' : m.sender === 'system' ? '[SYSTEM]' : '[CUSTOMER]';
+        console.log(`${tag} ${new Date(m.created_at).toLocaleString()}`);
+        console.log(m.body);
+        console.log('');
+      }
+      return;
+    }
+    if (sub === 'reply' && args[1] && args[2]) {
+      const message = args.slice(2).join(' ');
+      const result = await api('POST', `/tickets/${args[1]}/reply`, { message });
+      if (!result) throw new Error('tickets reply needs the running server and ADMIN_TOKEN');
+      console.log('Reply sent.');
+      return;
+    }
+    if (sub === 'close' && args[1]) {
+      const result = await api('POST', `/tickets/${args[1]}/status`, { status: 'closed' });
+      if (!result) throw new Error('tickets close needs the running server and ADMIN_TOKEN');
+      console.log(`Ticket ${args[1]} closed.`);
+      return;
+    }
+    if (sub === 'status' && args[1] && args[2]) {
+      const result = await api('POST', `/tickets/${args[1]}/status`, { status: args[2] });
+      if (!result) throw new Error('tickets status needs the running server and ADMIN_TOKEN');
+      console.log(`Ticket ${args[1]} status set to ${args[2]}.`);
+      return;
+    }
+    if (sub === 'priority' && args[1] && args[2]) {
+      const result = await api('POST', `/tickets/${args[1]}/priority`, { priority: args[2] });
+      if (!result) throw new Error('tickets priority needs the running server and ADMIN_TOKEN');
+      console.log(`Ticket ${args[1]} priority set to ${args[2]}.`);
+      return;
+    }
+    usage();
+    process.exitCode = 1;
     return;
   }
 

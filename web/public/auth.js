@@ -1244,3 +1244,170 @@ loadSubscriptions();
   if (!nav || !active || nav.scrollWidth <= nav.clientWidth) return;
   nav.scrollLeft = Math.max(0, active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2);
 })();
+
+// ---- Tickets ----
+(function () {
+  'use strict';
+  var section = document.getElementById('tickets');
+  if (!section) return;
+
+  var newBtn = section.querySelector('[data-ticket-new]');
+  var form = section.querySelector('[data-ticket-form]');
+  var submitBtn = section.querySelector('[data-ticket-submit]');
+  var cancelBtn = section.querySelector('[data-ticket-cancel]');
+  var errorEl = section.querySelector('[data-ticket-error]');
+  var listEl = section.querySelector('[data-ticket-list]');
+  var emptyEl = section.querySelector('[data-no-tickets]');
+  var detailEl = section.querySelector('[data-ticket-detail]');
+  var backBtn = section.querySelector('[data-ticket-back]');
+  var infoEl = section.querySelector('[data-ticket-info]');
+  var msgsEl = section.querySelector('[data-ticket-messages]');
+  var replyForm = section.querySelector('[data-ticket-reply-form]');
+  var replyInput = section.querySelector('[data-ticket-reply-input]');
+  var replyBtn = section.querySelector('[data-ticket-reply-submit]');
+
+  var subjectInput = document.getElementById('ticket-subject');
+  var categoryInput = document.getElementById('ticket-category');
+  var messageInput = document.getElementById('ticket-message');
+
+  function esc(s) { var d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+
+  function ago(dateStr) {
+    var d = new Date(dateStr);
+    var diff = (Date.now() - d.getTime()) / 1000;
+    if (diff < 60) return 'just now';
+    if (diff < 3600) return Math.floor(diff / 60) + 'm ago';
+    if (diff < 86400) return Math.floor(diff / 3600) + 'h ago';
+    return Math.floor(diff / 86400) + 'd ago';
+  }
+
+  function statusBadge(status) {
+    var colors = { open: '#22c55e', awaiting_reply: '#eab308', resolved: '#6b7280', closed: '#6b7280' };
+    var labels = { open: 'Open', awaiting_reply: 'Awaiting reply', resolved: 'Resolved', closed: 'Closed' };
+    return '<span style="display:inline-block;padding:2px 8px;border-radius:9999px;font-size:12px;font-weight:500;background:' + (colors[status] || '#6b7280') + '20;color:' + (colors[status] || '#6b7280') + '">' + (labels[status] || status) + '</span>';
+  }
+
+  function showList() {
+    form.hidden = true;
+    detailEl.hidden = true;
+    listEl.hidden = false;
+    emptyEl.hidden = true;
+    newBtn.hidden = false;
+  }
+
+  function showForm() {
+    form.hidden = false;
+    errorEl.hidden = true;
+    detailEl.hidden = true;
+    listEl.hidden = true;
+    emptyEl.hidden = true;
+    newBtn.hidden = true;
+    subjectInput.value = '';
+    categoryInput.value = 'general';
+    messageInput.value = '';
+    subjectInput.focus();
+  }
+
+  function showDetail() {
+    form.hidden = true;
+    listEl.hidden = true;
+    emptyEl.hidden = true;
+    detailEl.hidden = false;
+    newBtn.hidden = true;
+  }
+
+  async function loadTickets() {
+    try {
+      var resp = await fetch('/api/tickets', { credentials: 'same-origin' });
+      if (!resp.ok) return;
+      var data = await resp.json();
+      if (!data.tickets || !data.tickets.length) {
+        listEl.innerHTML = '';
+        listEl.hidden = true;
+        emptyEl.hidden = false;
+        return;
+      }
+      emptyEl.hidden = true;
+      listEl.hidden = false;
+      listEl.innerHTML = '<table class="usage-table" style="width:100%"><thead><tr><th>Subject</th><th>Category</th><th>Status</th><th>Updated</th></tr></thead><tbody>' +
+        data.tickets.map(function (t) {
+          return '<tr class="ticket-row" data-ticket-id="' + t.id + '" style="cursor:pointer"><td>' + esc(t.subject) + '</td><td>' + esc(t.category) + '</td><td>' + statusBadge(t.status) + '</td><td>' + ago(t.updated_at) + '</td></tr>';
+        }).join('') + '</tbody></table>';
+      listEl.querySelectorAll('.ticket-row').forEach(function (row) {
+        row.addEventListener('click', function () { loadTicket(row.getAttribute('data-ticket-id')); });
+      });
+    } catch (e) { /* ignore */ }
+  }
+
+  async function loadTicket(id) {
+    showDetail();
+    msgsEl.innerHTML = '<p class="muted" style="font-size:14px">Loading…</p>';
+    try {
+      var resp = await fetch('/api/tickets/' + id, { credentials: 'same-origin' });
+      if (!resp.ok) { showList(); return; }
+      var data = await resp.json();
+      var t = data.ticket;
+      infoEl.innerHTML = '<h3 style="margin:0 0 4px">' + esc(t.subject) + '</h3>' +
+        '<p style="margin:0;font-size:13px;color:var(--c-muted)">' + esc(t.category) + ' · ' + statusBadge(t.status) + ' · opened ' + ago(t.created_at) + '</p>';
+      msgsEl.innerHTML = data.messages.map(function (m) {
+        var isAdmin = m.sender === 'admin';
+        return '<div style="margin:12px 0;padding:12px 16px;border-radius:10px;max-width:85%;' +
+          (isAdmin ? 'background:var(--c-surface-alt,#f0f0ee);margin-right:auto;' : 'background:var(--c-primary,#FFDD1F)22;margin-left:auto;') + '">' +
+          '<div style="font-size:12px;color:var(--c-muted);margin-bottom:4px"><strong>' + (isAdmin ? 'Support' : 'You') + '</strong> · ' + ago(m.created_at) + '</div>' +
+          '<div style="font-size:14px;white-space:pre-wrap">' + esc(m.body) + '</div></div>';
+      }).join('');
+      msgsEl.scrollTop = msgsEl.scrollHeight;
+
+      var closed = t.status === 'closed';
+      replyForm.hidden = closed;
+      replyInput.value = '';
+      replyBtn.onclick = async function () {
+        var msg = replyInput.value.trim();
+        if (!msg) return;
+        replyBtn.disabled = true;
+        try {
+          var r = await fetch('/api/tickets/' + id + '/reply', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ message: msg }),
+            credentials: 'same-origin',
+          });
+          if (r.ok) { loadTicket(id); }
+          else { var e = await r.json().catch(function () { return {}; }); alert(e.error || 'Failed to send reply'); }
+        } finally { replyBtn.disabled = false; }
+      };
+    } catch (e) { showList(); }
+  }
+
+  newBtn.addEventListener('click', showForm);
+  cancelBtn.addEventListener('click', function () { showList(); loadTickets(); });
+  backBtn.addEventListener('click', function () { showList(); loadTickets(); });
+
+  submitBtn.addEventListener('click', async function () {
+    errorEl.hidden = true;
+    var subject = subjectInput.value.trim();
+    var category = categoryInput.value;
+    var message = messageInput.value.trim();
+    if (subject.length < 3) { errorEl.textContent = 'Subject must be at least 3 characters.'; errorEl.hidden = false; return; }
+    if (message.length < 10) { errorEl.textContent = 'Message must be at least 10 characters.'; errorEl.hidden = false; return; }
+    submitBtn.disabled = true;
+    try {
+      var resp = await fetch('/api/tickets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ subject: subject, category: category, message: message }),
+        credentials: 'same-origin',
+      });
+      var data = await resp.json().catch(function () { return {}; });
+      if (resp.ok && data.ticket) {
+        showList();
+        loadTickets();
+      } else {
+        errorEl.textContent = data.error || 'Failed to create ticket.';
+        errorEl.hidden = false;
+      }
+    } finally { submitBtn.disabled = false; }
+  });
+
+  loadTickets();
+})();

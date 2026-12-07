@@ -59,5 +59,47 @@ export function createMailer({ apiKey, fromAddress, baseUrl, fetchImpl = globalT
     });
   }
 
-  return { send, verificationEmail, resetEmail };
+  function ticketConfirmation(to, ticketId, subject) {
+    const link = `${baseUrl}/account#tickets`;
+    return send({
+      to,
+      subject: `Ticket received: ${subject}`,
+      html: `<!DOCTYPE html><html><body style="margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#f5f5f4">
+<div style="max-width:480px;margin:40px auto;background:#fff;border-radius:12px;overflow:hidden">
+  <div style="background:#161615;padding:24px 32px;text-align:center">
+    <span style="color:#FFDD1F;font-size:22px;font-weight:700;letter-spacing:-0.5px">veyora</span>
+  </div>
+  <div style="padding:32px">
+    <h1 style="margin:0 0 16px;font-size:20px;color:#161615">We got your ticket</h1>
+    <p style="margin:0 0 8px;font-size:15px;color:#444;line-height:1.5"><strong>${subject}</strong></p>
+    <p style="margin:0 0 24px;font-size:15px;color:#444;line-height:1.5">We'll get back to you as soon as possible. You can track updates and reply from your dashboard.</p>
+    <a href="${link}" style="display:inline-block;background:#FFDD1F;color:#161615;font-weight:600;font-size:15px;padding:12px 32px;border-radius:8px;text-decoration:none">View tickets</a>
+    <p style="margin:24px 0 0;font-size:12px;color:#aaa">Ticket ID: ${ticketId}</p>
+  </div>
+</div></body></html>`,
+    });
+  }
+
+  function ticketReplyNotification(to, ticketId, subject) {
+    const link = `${baseUrl}/account#tickets`;
+    return send({
+      to,
+      subject: `Reply on your ticket: ${subject}`,
+      html: `<!DOCTYPE html><html><body style="margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#f5f5f4">
+<div style="max-width:480px;margin:40px auto;background:#fff;border-radius:12px;overflow:hidden">
+  <div style="background:#161615;padding:24px 32px;text-align:center">
+    <span style="color:#FFDD1F;font-size:22px;font-weight:700;letter-spacing:-0.5px">veyora</span>
+  </div>
+  <div style="padding:32px">
+    <h1 style="margin:0 0 16px;font-size:20px;color:#161615">New reply on your ticket</h1>
+    <p style="margin:0 0 8px;font-size:15px;color:#444;line-height:1.5"><strong>${subject}</strong></p>
+    <p style="margin:0 0 24px;font-size:15px;color:#444;line-height:1.5">Our team has replied to your support ticket. Log in to your dashboard to read the response and continue the conversation.</p>
+    <a href="${link}" style="display:inline-block;background:#FFDD1F;color:#161615;font-weight:600;font-size:15px;padding:12px 32px;border-radius:8px;text-decoration:none">View ticket</a>
+    <p style="margin:24px 0 0;font-size:12px;color:#aaa">Ticket ID: ${ticketId}</p>
+  </div>
+</div></body></html>`,
+    });
+  }
+
+  return { send, verificationEmail, resetEmail, ticketConfirmation, ticketReplyNotification };
 }

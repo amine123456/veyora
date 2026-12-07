@@ -58,6 +58,13 @@ import {
   recordDeliveryTest,
 } from './feeds-store.js';
 import { DeliveryConfigError, SECRET_FIELDS, keepSavedSecrets, missingSecret, validateDeliveryInput } from './delivery-config.js';
+import {
+  createTicket,
+  listTickets,
+  getTicket,
+  getTicketMessages,
+  addCustomerReply,
+} from './ticket-store.js';
 import { sealSecret } from './secret-box.js';
 import { createFeedDownloads } from './feed-downloads.js';
 import { execFile } from 'node:child_process';
@@ -741,29 +748,72 @@ export function createPaymentServer(config, { fetchImpl = globalThis.fetch, unlo
         return json(response, 200, { sent: true });
       }
 
-      if (request.method === 'POST' && request.url === '/api/support') {
+      // --- Tickets ---
+      if (request.method === 'POST' && request.url === '/api/tickets') {
         assertSameOrigin(request);
         if (!String(request.headers['content-type'] ?? '').toLowerCase().startsWith('application/json')) {
           throw new PublicError(415, 'Content-Type must be application/json');
         }
+        const client = await getSessionClient(sessionToken(request));
+        if (!client) return json(response, 401, { error: 'Not signed in' });
         const key = clientAddress(request);
         if (!supportAttempts.allowed(key)) return json(response, 429, { error: 'Too many requests. Wait a minute and try again.' });
         supportAttempts.fail(key);
         const input = parseJson(await readBody(request, config.maxBodyBytes));
-        const name = String(input?.name ?? '').trim();
-        const email = String(input?.email ?? '').trim().toLowerCase();
-        const topic = String(input?.topic ?? 'general');
-        const message = String(input?.message ?? '').trim();
-        const topics = new Set(['general', 'account', 'billing', 'technical', 'abuse']);
-        if (name.length > 80) throw new PublicError(400, 'Name is too long');
-        if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new PublicError(400, 'Enter a valid email address');
-        if (!topics.has(topic)) throw new PublicError(400, 'Choose a valid topic');
-        if (message.length < 20 || message.length > 4000) throw new PublicError(400, 'Message must be between 20 and 4000 characters');
-        const record = { id: crypto.randomUUID(), createdAt: new Date().toISOString(), name, email, topic, message };
-        const supportFile = path.resolve(config.supportFile ?? './data/support-requests.jsonl');
-        await mkdir(path.dirname(supportFile), { recursive: true });
-        await appendFile(supportFile, `${JSON.stringify(record)}\n`, { encoding: 'utf8', mode: 0o600 });
-        return json(response, 201, { ok: true, id: record.id });
+        const subject = String(input?.subject ?? '').trim();
+        const category = String(input?.category ?? 'general');
+        const body = String(input?.message ?? '').trim();
+        const categories = new Set(['general', 'account', 'billing', 'technical', 'abuse']);
+        if (subject.length < 3 || subject.length > 200) throw new PublicError(400, 'Subject must be between 3 and 200 characters');
+        if (!categories.has(category)) throw new PublicError(400, 'Choose a valid category');
+        if (body.length < 10 || body.length > 8000) throw new PublicError(400, 'Message must be between 10 and 8000 characters');
+        try {
+          const ticket = await createTicket(client.username, { subject, category, body });
+          if (mailer && client.email) {
+            mailer.ticketConfirmation(client.email, ticket.id, subject).catch(() => {});
+          }
+          return json(response, 201, { ok: true, ticket });
+        } catch (err) {
+          if (err.code === 'TOO_MANY_TICKETS') throw new PublicError(409, err.message);
+          throw err;
+        }
+      }
+
+      if (request.method === 'GET' && request.url === '/api/tickets') {
+        const client = await getSessionClient(sessionToken(request));
+        if (!client) return json(response, 401, { error: 'Not signed in' });
+        return json(response, 200, { tickets: await listTickets(client.username) });
+      }
+
+      const ticketMatch = /^\/api\/tickets\/([0-9a-f-]{36})$/.exec(request.url);
+      if (ticketMatch && request.method === 'GET') {
+        const client = await getSessionClient(sessionToken(request));
+        if (!client) return json(response, 401, { error: 'Not signed in' });
+        const ticket = await getTicket(ticketMatch[1], client.username);
+        if (!ticket) return json(response, 404, { error: 'Ticket not found' });
+        const messages = await getTicketMessages(ticket.id);
+        return json(response, 200, { ticket, messages });
+      }
+
+      const ticketReplyMatch = /^\/api\/tickets\/([0-9a-f-]{36})\/reply$/.exec(request.url);
+      if (ticketReplyMatch && request.method === 'POST') {
+        assertSameOrigin(request);
+        if (!String(request.headers['content-type'] ?? '').toLowerCase().startsWith('application/json')) {
+          throw new PublicError(415, 'Content-Type must be application/json');
+        }
+        const client = await getSessionClient(sessionToken(request));
+        if (!client) return json(response, 401, { error: 'Not signed in' });
+        const input = parseJson(await readBody(request, config.maxBodyBytes));
+        const body = String(input?.message ?? '').trim();
+        if (body.length < 1 || body.length > 8000) throw new PublicError(400, 'Message must be between 1 and 8000 characters');
+        try {
+          const result = await addCustomerReply(ticketReplyMatch[1], client.username, body);
+          if (!result) return json(response, 404, { error: 'Ticket not found' });
+          return json(response, 200, result);
+        } catch (err) {
+          if (err.code === 'TICKET_CLOSED') throw new PublicError(409, err.message);
+          throw err;
+        }
       }
 
       if (request.method === 'POST' && ['/api/signup', '/api/login', '/api/logout', '/api/proxy-password'].includes(request.url)) {
