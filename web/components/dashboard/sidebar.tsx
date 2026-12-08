@@ -28,6 +28,7 @@ const GROUPS: { label: string; items: NavItem[] }[] = [
     items: [
       { page: 'usage', href: '/account/usage', icon: 'nav-usage', label: 'Usage' },
       { page: 'billing', href: '/account/billing', icon: 'nav-billing', label: 'Billing' },
+      { page: 'tickets', href: '/account/tickets', icon: 'nav-support', label: 'Tickets' },
     ],
   },
 ];
@@ -77,13 +78,6 @@ export function DashboardSidebar({ active }: { active: DashboardPage }) {
         </nav>
       </div>
       <div className="side__foot">
-        <a className={`snav__a${active === 'tickets' ? ' is-active' : ''}`} href="/account/tickets" aria-current={active === 'tickets' ? 'page' : undefined}>
-          <span className="ni-l">
-            <img className="ic" src={ICON('nav-support')} alt="" aria-hidden="true" />
-            Tickets
-          </span>
-          {active === 'tickets' && <span className="ni-ar">↗</span>}
-        </a>
         <div className="user-box">
           <span className="user-sq mono" data-field="initial" aria-hidden="true">
             V
