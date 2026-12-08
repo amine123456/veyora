@@ -255,9 +255,10 @@ tr{cursor:pointer}
 </div>
 </div>
 <script>
-var TOKEN='',PORT=location.port;
+var TOKEN='';
+var BASE=location.port?'http://127.0.0.1:'+location.port:'/admin/api';
 function api(method,path,body){
-  return fetch('http://127.0.0.1:'+PORT+path,{
+  return fetch(BASE+path,{
     method:method,
     headers:{'Authorization':'Bearer '+TOKEN,'Content-Type':'application/json'},
     body:body?JSON.stringify(body):undefined
