@@ -217,13 +217,16 @@ code, pre { font-family: var(--font-mono); }
 .field { display: grid; gap: 8px; flex: 1; min-width: 220px; }
 .field__label { font-size: 13.5px; font-weight: 500; }
 .field__label small { margin-left: 6px; font-weight: 400; color: var(--faint); }
-.field input {
-  height: 48px; padding: 0 14px; border-radius: var(--r-md); border: 1px solid var(--line-strong); background: var(--surface); font-size: 15px;
+.field input, .field select, .field textarea {
+  width: 100%; box-sizing: border-box; border-radius: var(--r-md); border: 1px solid var(--line-strong);
+  background: var(--surface); font: inherit; font-size: 15px; color: var(--ink);
   transition: border-color .2s, box-shadow .2s;
 }
-.field input::placeholder { color: var(--faint); }
-.field input:hover { border-color: var(--faint); }
-.field input:focus { border-color: var(--ink); box-shadow: var(--ring); outline: none; }
+.field input, .field select { height: 48px; padding: 0 14px; }
+.field textarea { padding: 12px 14px; resize: vertical; min-height: 100px; line-height: 1.5; }
+.field input::placeholder, .field textarea::placeholder { color: var(--faint); }
+.field input:hover, .field select:hover, .field textarea:hover { border-color: var(--faint); }
+.field input:focus, .field select:focus, .field textarea:focus { border-color: var(--ink); box-shadow: var(--ring); outline: none; }
 
 /* code / terminal */
 .code { position: relative; border-radius: var(--r-lg); background: #161615; color: #E8E6DF; overflow: hidden;
@@ -385,11 +388,7 @@ code, pre { font-family: var(--font-mono); }
 }
 @media (pointer: coarse) { .copy, .btn--sm { min-height: 44px; } }
 /* sandbox playground */
-.field select {
-  height: 48px; padding: 0 12px; border-radius: var(--r-md); border: 1px solid var(--line-strong); background: var(--surface); font: inherit; font-size: 15px; color: var(--ink);
-}
-.field select:hover { border-color: var(--faint); }
-.field select:focus { border-color: var(--ink); box-shadow: var(--ring); outline: none; }
+.field select { appearance: none; padding-right: 32px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23999' stroke-width='1.5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; }
 .keys dt .badge { flex: none; }
 .sbx-quota { display: flex; align-items: center; gap: 10px; margin: 0; padding: 12px 14px; border-radius: var(--r-md); background: var(--green-soft); border: 1px solid #BFE5CF; color: #0E5F34; font-size: 14px; }
 .sbx-quota .ic { flex: none; font-size: 18px; }
@@ -397,7 +396,7 @@ code, pre { font-family: var(--font-mono); }
 .sbx-form__url { flex: 3 1 320px; }
 .sbx-form__opt { flex: 1 1 110px; min-width: 110px; }
 .sbx-form__url input { font-family: var(--font-mono); font-size: 14px; }
-.sbx-form .field input { width: 100%; min-width: 0; }
+.sbx-form .field input { min-width: 0; }
 .sbx-form .btn { min-height: 48px; flex: none; }
 .sbx-form .btn[disabled] { opacity: .7; cursor: progress; }
 .sbx-label { margin: 4px 0 -6px; font-size: 12.5px; font-weight: 500; letter-spacing: .02em; text-transform: uppercase; color: var(--faint); }
@@ -516,13 +515,6 @@ code, pre { font-family: var(--font-mono); }
 .tkt-form__row { display: flex; gap: 12px; flex-wrap: wrap; }
 .tkt-form__row .field { flex: 1 1 200px; min-width: 160px; max-width: 280px; }
 .tkt-form__actions { display: flex; gap: 8px; padding-top: 4px; }
-.field textarea {
-  padding: 12px 14px; border-radius: var(--r-md); border: 1px solid var(--line-strong); background: var(--surface); font: inherit; font-size: 15px; color: var(--ink);
-  resize: vertical; min-height: 100px; transition: border-color .2s, box-shadow .2s;
-}
-.field textarea::placeholder { color: var(--faint); }
-.field textarea:hover { border-color: var(--faint); }
-.field textarea:focus { border-color: var(--ink); box-shadow: var(--ring); outline: none; }
 .usage-table .tkt-subj { white-space: normal; max-width: 320px; font-weight: 500; }
 .usage-table tr[data-ticket-id] { cursor: pointer; transition: background .15s; }
 .usage-table tr[data-ticket-id]:hover { background: var(--surface-2); }
