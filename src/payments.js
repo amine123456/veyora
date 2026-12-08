@@ -113,6 +113,7 @@ const publicFiles = new Map([
   ['/account/proxies', { file: 'account/proxies.html', type: html, session: 'required' }],
   ['/account/usage', { file: 'account/usage.html', type: html, session: 'required' }],
   ['/account/billing', { file: 'account/billing.html', type: html, session: 'required' }],
+  ['/account/tickets', { file: 'account/tickets.html', type: html, session: 'required' }],
   ['/auth.css', { file: 'auth.css', type: 'text/css; charset=utf-8' }],
   ['/dashboard.css', { file: 'dashboard.css', type: 'text/css; charset=utf-8' }],
   ['/auth.js', { file: 'auth.js', type: 'text/javascript; charset=utf-8' }],

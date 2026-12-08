@@ -2,7 +2,7 @@
 // Markup/classes restyled; behaviour (active route, data-unlocker-nav group hide/show,
 // data-logout handler in public/auth.js) is unchanged.
 export type DashboardPage =
-  | 'overview' | 'feeds' | 'deliveries' | 'api-keys' | 'playground' | 'proxies' | 'usage' | 'billing';
+  | 'overview' | 'feeds' | 'deliveries' | 'api-keys' | 'playground' | 'proxies' | 'usage' | 'billing' | 'tickets';
 
 type NavItem = { page: DashboardPage; href: string; icon: string; label: string; unlocker?: boolean };
 
@@ -77,11 +77,12 @@ export function DashboardSidebar({ active }: { active: DashboardPage }) {
         </nav>
       </div>
       <div className="side__foot">
-        <a className="snav__a" href="/support">
+        <a className={`snav__a${active === 'tickets' ? ' is-active' : ''}`} href="/account/tickets" aria-current={active === 'tickets' ? 'page' : undefined}>
           <span className="ni-l">
             <img className="ic" src={ICON('nav-support')} alt="" aria-hidden="true" />
-            Support
+            Tickets
           </span>
+          {active === 'tickets' && <span className="ni-ar">↗</span>}
         </a>
         <div className="user-box">
           <span className="user-sq mono" data-field="initial" aria-hidden="true">
