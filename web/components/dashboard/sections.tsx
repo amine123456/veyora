@@ -860,62 +860,85 @@ export function DashboardFooter() {
 
 export function TicketsSection() {
   return (
-    <section className="card" id="tickets" aria-labelledby="tickets-title">
-      <header className="card__head">
-        <span className="sq"><img src="/design/04-illustrations/icons/dashboard-nav/nav-support.svg" alt="" aria-hidden="true" /></span>
-        <div>
-          <h2 className="card__title" id="tickets-title">Support tickets</h2>
-          <p className="card__sub">Submit and track support requests.</p>
-        </div>
-        <button className="btn btn--primary btn--sm" type="button" data-ticket-new>New ticket</button>
-      </header>
+    <>
+  <section className="card" id="tickets" aria-labelledby="tickets-title">
+    <header className="card__head">
+      <span className="chip-ic">
+        <svg className="ic" aria-hidden="true">
+          <use href="#i-support" />
+        </svg>
+      </span>{' '}
+      <div>
+        <h2 id="tickets-title">Support tickets</h2>
+        <p>Submit and track your support requests.</p>
+      </div>
+      <button className="btn btn--primary btn--sm" type="button" data-ticket-new="">
+        <svg className="ic" aria-hidden="true">
+          <use href="#i-plus" />
+        </svg>
+        <span className="lbl">New ticket</span>
+      </button>
+    </header>
 
-      {/* New ticket form (hidden by default) */}
-      <div className="ticket-form" data-ticket-form="" hidden>
-        <div className="form-group">
-          <label htmlFor="ticket-subject">Subject</label>
-          <input id="ticket-subject" type="text" className="input" maxLength={200} placeholder="Brief summary of your issue" />
-        </div>
-        <div className="form-group">
-          <label htmlFor="ticket-category">Category</label>
-          <select id="ticket-category" className="input">
+    {/* New ticket form */}
+    <form className="tkt-form" data-ticket-form="" hidden noValidate>
+      <label className="field">
+        <span className="field__label">Subject</span>
+        <input id="ticket-subject" type="text" maxLength={200} autoComplete="off" placeholder="Brief summary of your issue" />
+      </label>
+      <div className="tkt-form__row">
+        <label className="field">
+          <span className="field__label">Category</span>
+          <select id="ticket-category">
             <option value="general">General</option>
             <option value="account">Account</option>
             <option value="billing">Billing</option>
             <option value="technical">Technical</option>
             <option value="abuse">Abuse report</option>
           </select>
-        </div>
-        <div className="form-group">
-          <label htmlFor="ticket-message">Message</label>
-          <textarea id="ticket-message" className="input" rows={5} maxLength={8000} placeholder="Describe your issue in detail…" />
-        </div>
-        <div className="form-actions">
-          <button className="btn btn--primary" type="button" data-ticket-submit>Submit ticket</button>
-          <button className="btn btn--ghost" type="button" data-ticket-cancel>Cancel</button>
-        </div>
-        <p className="form-error" data-ticket-error="" hidden />
+        </label>
       </div>
+      <label className="field">
+        <span className="field__label">Message</span>
+        <textarea id="ticket-message" rows={5} maxLength={8000} placeholder="Describe your issue in detail…" />
+      </label>
+      <div className="tkt-form__actions">
+        <button className="btn btn--primary" type="button" data-ticket-submit="">
+          Submit ticket
+        </button>
+        <button className="btn btn--ghost" type="button" data-ticket-cancel="">
+          Cancel
+        </button>
+      </div>
+      <p className="notice notice--err" data-ticket-error="" role="alert" hidden />
+    </form>
 
-      {/* Ticket list */}
-      <div data-ticket-list="">
-        <p className="muted" style={{ fontSize: '14px' }}>Loading…</p>
-      </div>
-      <p className="empty-state" data-no-tickets="" hidden>
-        <svg className="ic" aria-hidden="true"><use href="#i-support" /></svg>
-        No tickets yet. Create one if you need help.
-      </p>
+    {/* Ticket list */}
+    <div className="usage-table-wrap" data-ticket-list="">
+      <p className="muted" style={{ fontSize: '14px' }}>Loading…</p>
+    </div>
+    <p className="empty-state" data-no-tickets="" hidden>
+      <svg className="ic" aria-hidden="true">
+        <use href="#i-support" />
+      </svg>
+      No tickets yet. Create one if you need help.
+    </p>
 
-      {/* Ticket detail view (hidden by default) */}
-      <div className="ticket-detail" data-ticket-detail="" hidden>
-        <button className="btn btn--ghost btn--sm" type="button" data-ticket-back>← Back to tickets</button>
-        <div className="ticket-info" data-ticket-info="" />
-        <div className="ticket-messages" data-ticket-messages="" />
-        <div className="ticket-reply-form" data-ticket-reply-form="">
-          <textarea className="input" rows={3} maxLength={8000} placeholder="Type your reply…" data-ticket-reply-input="" />
-          <button className="btn btn--primary btn--sm" type="button" data-ticket-reply-submit>Reply</button>
-        </div>
+    {/* Ticket detail */}
+    <div className="tkt-detail" data-ticket-detail="" hidden>
+      <button className="btn btn--ghost btn--sm" type="button" data-ticket-back="">
+        ← Back to tickets
+      </button>
+      <div className="tkt-detail__info" data-ticket-info="" />
+      <div className="tkt-thread" data-ticket-messages="" />
+      <div className="tkt-reply" data-ticket-reply-form="">
+        <textarea rows={3} maxLength={8000} placeholder="Type your reply…" data-ticket-reply-input="" />
+        <button className="btn btn--primary btn--sm" type="button" data-ticket-reply-submit="">
+          Reply
+        </button>
       </div>
-    </section>
+    </div>
+  </section>{' '}
+    </>
   );
 }

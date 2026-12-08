@@ -1281,10 +1281,21 @@ loadSubscriptions();
     return Math.floor(diff / 86400) + 'd ago';
   }
 
+  var statusMap = {
+    open:           { cls: 'badge--ok',    label: 'Open' },
+    awaiting_reply: { cls: 'badge--warn',  label: 'Awaiting reply' },
+    resolved:       { cls: 'badge--muted', label: 'Resolved' },
+    closed:         { cls: 'badge--muted', label: 'Closed' }
+  };
+
   function statusBadge(status) {
-    var colors = { open: '#22c55e', awaiting_reply: '#eab308', resolved: '#6b7280', closed: '#6b7280' };
-    var labels = { open: 'Open', awaiting_reply: 'Awaiting reply', resolved: 'Resolved', closed: 'Closed' };
-    return '<span style="display:inline-block;padding:2px 8px;border-radius:9999px;font-size:12px;font-weight:500;background:' + (colors[status] || '#6b7280') + '20;color:' + (colors[status] || '#6b7280') + '">' + (labels[status] || status) + '</span>';
+    var s = statusMap[status] || { cls: 'badge--muted', label: status };
+    return '<span class="badge ' + s.cls + '">' + esc(s.label) + '</span>';
+  }
+
+  function categoryLabel(cat) {
+    var labels = { general: 'General', account: 'Account', billing: 'Billing', technical: 'Technical', abuse: 'Abuse' };
+    return labels[cat] || cat;
   }
 
   function showList() {
@@ -1329,11 +1340,20 @@ loadSubscriptions();
       }
       emptyEl.hidden = true;
       listEl.hidden = false;
-      listEl.innerHTML = '<table class="usage-table" style="width:100%"><thead><tr><th>Subject</th><th>Category</th><th>Status</th><th>Updated</th></tr></thead><tbody>' +
+      listEl.innerHTML =
+        '<table class="usage-table"><thead><tr>' +
+        '<th>Subject</th><th>Category</th><th>Status</th><th class="right">Updated</th>' +
+        '</tr></thead><tbody>' +
         data.tickets.map(function (t) {
-          return '<tr class="ticket-row" data-ticket-id="' + t.id + '" style="cursor:pointer"><td>' + esc(t.subject) + '</td><td>' + esc(t.category) + '</td><td>' + statusBadge(t.status) + '</td><td>' + ago(t.updated_at) + '</td></tr>';
-        }).join('') + '</tbody></table>';
-      listEl.querySelectorAll('.ticket-row').forEach(function (row) {
+          return '<tr data-ticket-id="' + t.id + '">' +
+            '<td class="tkt-subj">' + esc(t.subject) + '</td>' +
+            '<td>' + esc(categoryLabel(t.category)) + '</td>' +
+            '<td>' + statusBadge(t.status) + '</td>' +
+            '<td class="mono right">' + ago(t.updated_at) + '</td>' +
+            '</tr>';
+        }).join('') +
+        '</tbody></table>';
+      listEl.querySelectorAll('tr[data-ticket-id]').forEach(function (row) {
         row.addEventListener('click', function () { loadTicket(row.getAttribute('data-ticket-id')); });
       });
     } catch (e) { /* ignore */ }
@@ -1347,18 +1367,20 @@ loadSubscriptions();
       if (!resp.ok) { showList(); return; }
       var data = await resp.json();
       var t = data.ticket;
-      infoEl.innerHTML = '<h3 style="margin:0 0 4px">' + esc(t.subject) + '</h3>' +
-        '<p style="margin:0;font-size:13px;color:var(--c-muted)">' + esc(t.category) + ' · ' + statusBadge(t.status) + ' · opened ' + ago(t.created_at) + '</p>';
+      infoEl.innerHTML =
+        '<h3>' + esc(t.subject) + '</h3>' +
+        '<p>' + esc(categoryLabel(t.category)) + ' <span class="dot">·</span> ' +
+        statusBadge(t.status) + ' <span class="dot">·</span> opened ' + ago(t.created_at) + '</p>';
       msgsEl.innerHTML = data.messages.map(function (m) {
-        var isAdmin = m.sender === 'admin';
-        return '<div style="margin:12px 0;padding:12px 16px;border-radius:10px;max-width:85%;' +
-          (isAdmin ? 'background:var(--c-surface-alt,#f0f0ee);margin-right:auto;' : 'background:var(--c-primary,#FFDD1F)22;margin-left:auto;') + '">' +
-          '<div style="font-size:12px;color:var(--c-muted);margin-bottom:4px"><strong>' + (isAdmin ? 'Support' : 'You') + '</strong> · ' + ago(m.created_at) + '</div>' +
-          '<div style="font-size:14px;white-space:pre-wrap">' + esc(m.body) + '</div></div>';
+        var kind = m.sender === 'admin' ? 'admin' : m.sender === 'system' ? 'system' : 'customer';
+        var who = kind === 'admin' ? 'Support' : kind === 'system' ? 'System' : 'You';
+        return '<div class="tkt-msg tkt-msg--' + kind + '">' +
+          '<div class="tkt-msg__head"><strong>' + who + '</strong> <span class="dot">·</span> ' + ago(m.created_at) + '</div>' +
+          '<div class="tkt-msg__body">' + esc(m.body) + '</div></div>';
       }).join('');
       msgsEl.scrollTop = msgsEl.scrollHeight;
 
-      var closed = t.status === 'closed';
+      var closed = t.status === 'closed' || t.status === 'resolved';
       replyForm.hidden = closed;
       replyInput.value = '';
       replyBtn.onclick = async function () {
