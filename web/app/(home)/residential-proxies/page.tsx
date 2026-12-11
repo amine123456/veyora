@@ -34,7 +34,7 @@ const DETAILS = [
   { q: 'Gateway connection', a: <>Point any HTTP client at <code>gate.veyora.pro:8080</code> (HTTP/SOCKS5) or <code>https://gate.veyora.pro:8443</code> (HTTPS CONNECT). Authenticate with the username and password from your dashboard.</> },
   { q: 'Country targeting', a: <>Append <code>-country-fr</code> to your username to exit through France (or any of 195 two-letter country codes). Leave it off to use the full global pool.</> },
   { q: 'Sticky sessions', a: <>Add <code>-session-mycart</code> to keep the same exit IP and cookies for up to 10 minutes. Without a session name, every request gets a fresh IP from the pool.</> },
-  { q: 'Billing', a: 'Traffic is billed per GB from your prepaid balance. Plans start at $29/mo for 8 GB. You can also buy one-off top-ups from $10. Unused traffic never expires.' },
+  { q: 'Billing', a: 'Traffic is billed at $0.80 per GB from your prepaid balance. Top up from $5 in the dashboard. Unused traffic never expires.' },
   { q: 'Protocols', a: 'HTTP, HTTPS (via CONNECT), and SOCKS5 are all available on the same gateway. Works with cURL, Python requests, Node.js, Playwright, Puppeteer, Scrapy, and any standard proxy client.' },
   { q: 'IP sourcing', a: 'Every exit address is a real residential IP from a consumer internet service provider. IPs are sourced from opt-in peer networks where users have explicitly consented to share their bandwidth.' },
 ];

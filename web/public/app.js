@@ -86,50 +86,7 @@ if (toggle && sheet && !toggle.dataset.menuBound) {
   apply();
 })();
 
-/* ---------- monthly / yearly toggle ---------- */
-const seg = $('#billing');
-const thumb = $('.seg__thumb', seg);
-const buttons = $$('button', seg);
-const plans = $$('.plan[data-monthly]');
-let period = 'monthly';
-
-function moveThumb() {
-  const b = buttons.find(x => x.getAttribute('aria-pressed') === 'true');
-  if (!b) return;
-  thumb.style.setProperty('--x', (b.offsetLeft - 5) + 'px');
-  thumb.style.setProperty('--w', b.offsetWidth + 'px');
-}
-function countTo(el, to) {
-  const from = Number(el.textContent) || to;
-  if (reduced || from === to) { el.textContent = String(to); return; }
-  const t0 = performance.now(), ms = 450;
-  const step = now => {
-    const p = Math.min(1, (now - t0) / ms), e = 1 - Math.pow(1 - p, 3);
-    el.textContent = String(Math.round(from + (to - from) * e));
-    if (p < 1) requestAnimationFrame(step);
-  };
-  requestAnimationFrame(step);
-}
-function applyPeriod() {
-  plans.forEach(p => {
-    const price = Number(p.dataset[period]);
-    const gb = Number(p.dataset.gb);
-    countTo($('[data-price]', p), price);
-    $('[data-price-sr]', p).textContent = ` $${price} per month`;
-    const billed = period === 'yearly' ? `Billed yearly ($${p.dataset.total}).` : 'Billed monthly.';
-    $('[data-desc]', p).textContent = `${p.dataset.tag} ${billed}`;
-    $('[data-rate]', p).textContent = `About $${(price / gb).toFixed(2)} per GB`;
-  });
-}
-buttons.forEach(b => b.addEventListener('click', () => {
-  period = b.dataset.period;
-  buttons.forEach(x => x.setAttribute('aria-pressed', String(x === b)));
-  moveThumb(); applyPeriod();
-}));
-moveThumb();
-if (document.fonts && document.fonts.ready) document.fonts.ready.then(moveThumb);
-if ('ResizeObserver' in window) new ResizeObserver(moveThumb).observe(seg);
-addEventListener('resize', moveThumb);
+/* ---------- monthly / yearly toggle (removed — flat per-GB pricing) ---------- */
 
 /* ---------- hero connector lines ----------
    One curve per floating tile, ending on the dashboard's top edge. Sequence per line:
