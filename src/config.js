@@ -123,7 +123,7 @@ export function pricingConfig() {
     premiumDomains.set(domain, multiplier);
   }
   return {
-    residentialPerGbMicros: usdMicros('PRICE_RESIDENTIAL_PER_GB', 1.5, { min: 0.01 }),
+    residentialPerGbMicros: usdMicros('PRICE_RESIDENTIAL_PER_GB', 0.8, { min: 0.01 }),
     mobilePerGbMicros: usdMicros('PRICE_MOBILE_PER_GB', 2.5, { min: 0.01 }),
     unlockerPerRequestMicros: Math.round(usdMicros('PRICE_UNLOCKER_PER_1K', 0.8, { min: 0.01 }) / 1000),
     costResidentialPerGbMicros: usdMicros('COST_RESIDENTIAL_PER_GB', 0.15),

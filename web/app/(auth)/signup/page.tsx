@@ -63,7 +63,7 @@ export default function SignupPage() {
               </span>
               <header className="head">
                 <h1 id="auth-title">Create your account</h1>
-                <p>Residential proxies from $2 per GB. You only pay for the traffic you buy.</p>
+                <p>Residential proxies from $0.80 per GB. You only pay for the traffic you use.</p>
               </header>
               <form className="form" data-auth="signup" noValidate>
                 <div className="field">
